@@ -14,13 +14,15 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 
 | Step | State |
 |---|---|
-| Environment + EfficientViT-SAM L0 (frozen) | ✅ runs on Apple MPS and CPU |
+| Environment + EfficientViT-SAM L0 (frozen) | ✅ runs on CUDA, Apple MPS and CPU |
 | COCO filtering, pos/neg pairs, train/dev/val splits | ✅ `data/pairs/` (committed) |
-| Sampled images downloaded (3,166) | ✅ via script |
-| Sanity check: human box → frozen decoder | ✅ val mIoU **0.790** (`results/sanity_gt_box_val.json`) |
-| Cache SAM 3 teacher boxes | ⏳ needs SAM 3 weights + CUDA GPU |
-| Grounding head + training | ⏳ |
-| Baselines (SAM 3, Grounding DINO + EViT-SAM), error analysis, benchmarks | ⏳ |
+| Upper bound: human box → frozen decoder | ✅ val mIoU **0.790** |
+| CLIP category embeddings | ✅ `data/text_embeddings/` (committed) |
+| Grounding head, training, evaluation, error analysis | ✅ |
+| Grounding DINO teacher boxes + reliability + baseline | ✅ `data/teacher_boxes/groundingdino_*.jsonl` (committed) |
+| Heads trained on human / Grounding DINO / matched-human labels | ✅ see results |
+| **SAM 3 teacher** | ⏳ needs gated weights + CUDA GPU — one command, see below |
+| Final latency / memory benchmark on one CUDA GPU | ⏳ `scripts/benchmark.py` (MPS numbers below are dev-only) |
 
 ## Setup
 
@@ -88,35 +90,114 @@ Use `"box_xyxy": null, "score": null` if the teacher returns nothing. Run the te
 negatives too (needed for its presence precision/recall). Load with
 `tgsam.data.load_teacher_boxes(teacher, split)`.
 
-## Results so far
+## Model, training, evaluation
 
-Human (COCO) box → frozen EfficientViT-SAM L0, val2017 positives (n = 793):
+```bash
+python scripts/cache_text_embeddings.py                       # 5 CLIP vectors (already committed)
+python scripts/train_head.py --supervision human --name human  # ~30 min on an M3 Pro
+python scripts/evaluate.py --system head:human --analysis
 
-| | mIoU |
-|---|---|
-| all | 0.790 |
-| small | 0.769 |
-| medium | 0.835 |
-| large | 0.739 |
-| bottle / bowl / cup / fork / spoon | 0.859 / 0.723 / 0.875 / 0.681 / 0.732 |
+# teacher pipeline (Grounding DINO shown; SAM 3 is identical with --teacher sam3)
+python scripts/cache_teacher_boxes.py --teacher groundingdino --splits dev val train --device cpu
+python scripts/teacher_reliability.py --teacher groundingdino          # picks the threshold on dev
+python scripts/evaluate.py --system teacher:groundingdino              # Grounding DINO + EViT-SAM baseline
+python scripts/train_head.py --supervision groundingdino --name groundingdino
+python scripts/train_head.py --supervision human --retain-from groundingdino --name human_matched
+python scripts/benchmark.py --systems ours groundingdino [sam3]
+```
 
-Median latency on an M3 Pro (MPS, batch 1): image encoder 35 ms, prompt encoder + mask decoder 9.6 ms.
-EfficientViT-SAM L0 has 34.8 M parameters (encoder 30.7 M, decoder 4.1 M).
+**Grounding head** (`src/tgsam/head.py`, 527 K params = 1.5 % of EfficientViT-SAM L0): the
+category's CLIP embedding (mean-centred over the 5 categories) becomes a query; image features
+go through a 1×1 + 3×3 conv adapter with 2-D positions and FiLM text modulation; the query
+attends (cosine, learned temperature) over the valid 64×64 cells; every cell regresses a box
+around itself and the output box is the attention-weighted average; presence = MLP on the
+attention-pooled feature, query and attention statistics.
+
+**Loss**: λ_box(5·L1 + 2·GIoU) on retained positives + BCE presence on all pairs (proposal eq. 2)
++ an auxiliary −log(attention mass inside the target box) on retained positives. Without the
+auxiliary term and the embedding centring the head barely learned (dev box IoU 0.09 vs 0.19
+on a 300-image pilot). AdamW 1e-3, one-cycle, batch 32, 40 epochs; checkpoint chosen by
+mean(dev box IoU, dev presence acc) against the run's own supervision; presence threshold =
+max dev F1.
+
+### SAM 3 (to do on a CUDA machine)
+
+```bash
+git clone https://github.com/facebookresearch/sam3 third_party/sam3 && pip install -e third_party/sam3
+huggingface-cli login            # account with access to facebook/sam3
+python scripts/cache_teacher_boxes.py --teacher sam3 --splits dev val train
+python scripts/teacher_reliability.py --teacher sam3
+python scripts/evaluate.py --system teacher:sam3           # also scores SAM 3's own masks
+python scripts/train_head.py --supervision sam3 --name sam3
+python scripts/train_head.py --supervision human --retain-from sam3 --name human_matched_sam3
+python scripts/evaluate.py --system head:sam3 --analysis
+python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda
+```
+
+The SAM 3 wrapper follows the official `Sam3Processor` API (confidence filter set to 0 so the
+top box and score are always kept) but has not been run yet — no weights.
+
+## Results (val2017, 793 positives + 793 negatives)
+
+| system | mask mIoU (e2e) | small | medium+large | box mIoU | presence P / R | params |
+|---|---|---|---|---|---|---|
+| Human box → EViT-SAM L0 (upper bound) | 0.790 | 0.769 | 0.800 | 1.000 | – | 34.8 M |
+| Grounding DINO-T + EViT-SAM L0 | 0.554 | 0.366 | 0.650 | 0.710 | 0.74 / 0.81 | 34.8 M + 172 M |
+| **Ours, human boxes** | 0.243 | 0.127 | 0.303 | 0.312 | 0.63 / 0.82 | 34.8 M + 0.53 M |
+| Ours, Grounding DINO boxes | running | | | | | 34.8 M + 0.53 M |
+| Ours, human boxes on the same retained pairs | running | | | | | 34.8 M + 0.53 M |
+| SAM 3 / Ours, SAM 3 boxes | needs SAM 3 access | | | | | |
+
+e2e = mask IoU with abstentions counted as 0; presence threshold chosen on dev.
+
+**Localization vs segmentation** (proposal eq. 3) — same frozen decoder, different boxes,
+val positives:
+
+| box fed to the frozen decoder | all | small | medium+large |
+|---|---|---|---|
+| human (COCO) box | 0.790 | 0.769 | 0.800 |
+| Grounding DINO box | 0.627 | 0.480 | 0.702 |
+| our head (human-supervised) | 0.260 | 0.135 | 0.324 |
+
+Human boxes already give 0.77 on small objects, so the frozen decoder segments small objects
+well; the gap comes from **finding** the object (localization), most of all for small ones.
+
+**Teacher reliability** (Grounding DINO on dev, threshold 0.33 chosen by presence F1): top-1 box
+IoU vs human 0.71 (small 0.52, medium+large 0.78); positives skipped as not confident 13 %
+(small 21 %, medium+large 10 %); presence precision 0.73, recall 0.87.
+
+**Efficiency** (M3 Pro, MPS, batch 1 — development numbers): EfficientViT-SAM L0 encoder 35 ms,
+prompt encoder + mask decoder 9.6 ms, grounding head 3.9 ms. Parameters: EfficientViT-SAM L0
+34.8 M, head +0.53 M, CLIP text encoder 63.4 M (run once per category name, offline; ~15 ms on CPU),
+Grounding DINO tiny 172 M.
+
 
 ## Layout
 
 ```
-src/tgsam/        paths.py  data.py (pairs, GT masks, IoU)  evit.py (frozen EfficientViT-SAM wrapper)
-scripts/          data prep, downloads, experiments
-data/pairs/       committed split files (small)
-results/          committed summary JSONs
-data/{raw,annotations,images}, checkpoints/, third_party/, outputs/   gitignored
+src/tgsam/   paths.py  data.py (pairs, GT masks, IoU)  evit.py (frozen EfficientViT-SAM)
+             head.py (grounding head + attention loss)  features.py (int8 feature bank, text embeddings)
+scripts/     data prep & downloads | cache_text_embeddings | train_head | evaluate |
+             cache_teacher_boxes | teacher_reliability | benchmark | sanity_gt_box_masks
+data/pairs/, data/text_embeddings/, data/teacher_boxes/, results/   committed (small)
+data/{raw,annotations,images}, checkpoints/, third_party/, outputs/  gitignored
 ```
 
-## Notes
+## Notes / gotchas
 
 * **Apple Silicon**: import `tgsam` before `torch` — it sets `PYTORCH_ENABLE_MPS_FALLBACK=1`
-  (EfficientViT uses a bicubic resize MPS lacks). `tgsam.evit` also stubs out EfficientViT's
-  Triton RMSNorm module, which is CUDA-only and unused by SAM.
-* Final latency / peak-memory numbers for the report should be measured on one CUDA GPU for
-  all systems; the MPS numbers above are only for development.
+  (EfficientViT uses a bicubic resize MPS lacks). `tgsam.evit` also stubs EfficientViT's
+  CUDA-only Triton RMSNorm module (unused by SAM). torch 2.15 crashed in MPS on macOS 14;
+  2.5.1 works.
+* **MPS > 4 GB tensors**: `index_select` on one MPS tensor larger than 4 GB silently returns
+  zeros past 4 GB. The feature bank is therefore chunked (`features.CHUNK`).
+* **Memory**: the training feature bank is int8 (0.65 % error, 2.4 GB for 2,300 images); batch 32
+  and `torch.mps.empty_cache()` keep training at ~7 GB. fp16 + batch 64/128 reached 18 GB and
+  swapped heavily on an 18 GB Mac.
+* **Grounding DINO** is run with all five categories in one prompt
+  (`"bottle. bowl. cup. fork. spoon."`, each category's score = max over its tokens) at native
+  COCO resolution: 1.4 s/image on CPU vs ~3 s per (image, category) with default settings; boxes
+  agree with per-category prompting (IoU ≥ 0.94 on 7/8 checked pairs) but scores are lower, which
+  the dev-chosen threshold absorbs. `--device cpu` was faster than MPS for it.
+* Final latency / peak-memory numbers for the report should be measured on one CUDA GPU for all
+  systems.

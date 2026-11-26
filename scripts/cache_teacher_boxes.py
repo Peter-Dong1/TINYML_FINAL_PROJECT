@@ -77,32 +77,70 @@ class Sam3Teacher:
 
 
 class GroundingDinoTeacher:
+    """Grounding DINO (tiny) via transformers.
+
+    Speed on an M3 Pro was ~3 s per (image, category) at the default 800-1333 px input, i.e. ~7 h
+    for all pairs. Two changes make it ~1 forward per image:
+      * images are kept at COCO's native size (longest edge 640) instead of being upsampled;
+      * one prompt lists all five categories ("bottle. bowl. cup. fork. spoon."), the standard way
+        Grounding DINO is run on COCO; each category's score for a box is the max token
+        probability over that category's tokens. Use --gdino-per-category for the slow
+        one-prompt-per-pair variant.
+    """
+
     name = "groundingdino"
 
-    def __init__(self, device, model_id="IDEA-Research/grounding-dino-tiny"):
+    def __init__(self, device, model_id="IDEA-Research/grounding-dino-tiny", longest_edge=640, per_category=False):
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
         self.device = device
         self.proc = AutoProcessor.from_pretrained(model_id)
+        if longest_edge:
+            self.size = {"shortest_edge": min(800, longest_edge), "longest_edge": longest_edge}
+        else:
+            self.size = None
         self.model = AutoModelForZeroShotObjectDetection.from_pretrained(model_id, use_safetensors=True)
         self.model = self.model.to(device).eval()
+        self.per_category = per_category
         self.img = None
+        self.cache = {}
 
     def set_image(self, img: Image.Image):
         self.img = img
+        self.cache = {}
+
+    def _run(self, text: str):
+        kw = {"size": self.size} if self.size else {}
+        inputs = self.proc(images=self.img, text=text, return_tensors="pt", **kw).to(self.device)
+        outputs = self.model(**inputs)
+        W, H = self.img.size
+        probs = outputs.logits.sigmoid()[0]                      # (queries, text tokens)
+        boxes = outputs.pred_boxes[0]                            # cxcywh normalised
+        boxes = torch.stack([boxes[:, 0] - boxes[:, 2] / 2, boxes[:, 1] - boxes[:, 3] / 2,
+                             boxes[:, 0] + boxes[:, 2] / 2, boxes[:, 1] + boxes[:, 3] / 2], -1)
+        boxes = boxes * torch.tensor([W, H, W, H], device=boxes.device)
+        return inputs.input_ids[0].tolist(), probs, boxes
+
+    def _token_span(self, ids: list[int], phrase: str) -> list[int]:
+        target = self.proc.tokenizer(phrase, add_special_tokens=False).input_ids
+        for s in range(len(ids) - len(target) + 1):
+            if ids[s:s + len(target)] == target:
+                return list(range(s, s + len(target)))
+        raise ValueError(f"{phrase!r} not found in prompt tokens")
 
     @torch.inference_mode()
     def query(self, category: str):
-        inputs = self.proc(images=self.img, text=f"{category}.", return_tensors="pt").to(self.device)
-        outputs = self.model(**inputs)
-        res = self.proc.post_process_grounded_object_detection(
-            outputs, inputs.input_ids, threshold=0.0, text_threshold=0.0,
-            target_sizes=[self.img.size[::-1]])[0]
-        scores = res["scores"]
-        if scores.numel() == 0:
-            return None, None, 0, None
+        if self.per_category:
+            ids, probs, boxes = self._run(f"{category}.")
+        else:
+            if "all" not in self.cache:
+                from tgsam.paths import CATEGORIES
+                self.cache["all"] = self._run(" ".join(f"{c}." for c in sorted(CATEGORIES)))
+            ids, probs, boxes = self.cache["all"]
+        span = self._token_span(ids, category)
+        scores = probs[:, span].max(-1).values                   # per query score for this category
         k = int(scores.argmax())
-        return res["boxes"][k].tolist(), float(scores[k]), int((scores > 0.5).sum()), None
+        return boxes[k].tolist(), float(scores[k]), int((scores > 0.5).sum()), None
 
 
 TEACHERS = {"sam3": Sam3Teacher, "groundingdino": GroundingDinoTeacher}
