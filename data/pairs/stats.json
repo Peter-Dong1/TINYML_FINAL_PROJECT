@@ -1,0 +1,77 @@
+{
+  "args": {
+    "n_train_images": 2000,
+    "n_dev_images": 300,
+    "neg_ratio": 1.0,
+    "seed": 0
+  },
+  "train": {
+    "n_pairs": 6340,
+    "n_images": 2000,
+    "positives": {
+      "cup": 708,
+      "bottle": 561,
+      "spoon": 599,
+      "bowl": 699,
+      "fork": 603
+    },
+    "negatives": {
+      "bottle": 561,
+      "cup": 708,
+      "bowl": 699,
+      "spoon": 599,
+      "fork": 603
+    },
+    "positive_sizes": {
+      "small": 1032,
+      "medium": 1391,
+      "large": 747
+    }
+  },
+  "dev": {
+    "n_pairs": 938,
+    "n_images": 300,
+    "positives": {
+      "cup": 110,
+      "bowl": 108,
+      "bottle": 82,
+      "fork": 87,
+      "spoon": 82
+    },
+    "negatives": {
+      "bowl": 108,
+      "cup": 110,
+      "spoon": 82,
+      "fork": 87,
+      "bottle": 82
+    },
+    "positive_sizes": {
+      "large": 105,
+      "medium": 227,
+      "small": 137
+    }
+  },
+  "val": {
+    "n_pairs": 1586,
+    "n_images": 866,
+    "positives": {
+      "bowl": 178,
+      "spoon": 105,
+      "bottle": 177,
+      "cup": 215,
+      "fork": 118
+    },
+    "negatives": {
+      "bowl": 178,
+      "cup": 215,
+      "bottle": 177,
+      "spoon": 105,
+      "fork": 118
+    },
+    "positive_sizes": {
+      "medium": 335,
+      "large": 191,
+      "small": 267
+    }
+  }
+}

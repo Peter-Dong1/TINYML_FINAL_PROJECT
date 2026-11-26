@@ -1,0 +1,19 @@
+# torch 2.5.1 is verified on macOS 14 (Apple MPS). A newer wheel (2.15) crashed in MPS on macOS 14.
+# On a CUDA machine any recent torch should work.
+torch==2.5.1
+torchvision==0.20.1
+numpy
+pillow
+pycocotools
+tqdm
+matplotlib
+timm
+einops
+opencv-python-headless
+scipy
+huggingface-hub
+omegaconf
+torchprofile
+onnx
+onnxsim
+segment-anything @ git+https://github.com/facebookresearch/segment-anything.git

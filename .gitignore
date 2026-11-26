@@ -1,0 +1,26 @@
+# Large / regenerable artifacts — never commit these
+data/raw/
+data/images/
+data/annotations/
+data/features/
+checkpoints/
+third_party/
+outputs/
+*.pt
+*.pth
+*.safetensors
+*.zip
+*.npz
+*.npy
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
