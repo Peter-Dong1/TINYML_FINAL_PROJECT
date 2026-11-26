@@ -16,4 +16,5 @@ omegaconf
 torchprofile
 onnx
 onnxsim
+transformers>=4.45,<5   # CLIP text encoder + Grounding DINO teacher
 segment-anything @ git+https://github.com/facebookresearch/segment-anything.git

@@ -1,0 +1,139 @@
+{
+  "system": "head:human",
+  "split": "val",
+  "presence_threshold": 0.12,
+  "n_pairs": 1586,
+  "positives": {
+    "n": 793,
+    "e2e_mIoU": 0.2435,
+    "cond_mIoU": 0.2602,
+    "box_mIoU": 0.3121,
+    "box_acc@0.5": 0.3569,
+    "presence_recall": 0.8184
+  },
+  "presence": {
+    "precision": 0.6326,
+    "recall": 0.8184,
+    "f1": 0.7136,
+    "accuracy": 0.6715
+  },
+  "by_size": {
+    "small": {
+      "n": 267,
+      "e2e_mIoU": 0.1272,
+      "cond_mIoU": 0.1353,
+      "box_mIoU": 0.134,
+      "box_acc@0.5": 0.1236,
+      "presence_recall": 0.6779
+    },
+    "medium": {
+      "n": 335,
+      "e2e_mIoU": 0.3061,
+      "cond_mIoU": 0.3287,
+      "box_mIoU": 0.346,
+      "box_acc@0.5": 0.391,
+      "presence_recall": 0.8806
+    },
+    "large": {
+      "n": 191,
+      "e2e_mIoU": 0.2964,
+      "cond_mIoU": 0.3145,
+      "box_mIoU": 0.5018,
+      "box_acc@0.5": 0.623,
+      "presence_recall": 0.9058
+    },
+    "medium+large": {
+      "n": 526,
+      "e2e_mIoU": 0.3026,
+      "cond_mIoU": 0.3235,
+      "box_mIoU": 0.4026,
+      "box_acc@0.5": 0.4753,
+      "presence_recall": 0.8897
+    }
+  },
+  "by_category": {
+    "bottle": {
+      "n": 177,
+      "e2e_mIoU": 0.2742,
+      "cond_mIoU": 0.2825,
+      "box_mIoU": 0.2811,
+      "box_acc@0.5": 0.3277,
+      "presence_recall": 0.887,
+      "presence_precision": 0.597
+    },
+    "bowl": {
+      "n": 178,
+      "e2e_mIoU": 0.2143,
+      "cond_mIoU": 0.2451,
+      "box_mIoU": 0.3996,
+      "box_acc@0.5": 0.4944,
+      "presence_recall": 0.809,
+      "presence_precision": 0.6372
+    },
+    "cup": {
+      "n": 215,
+      "e2e_mIoU": 0.3041,
+      "cond_mIoU": 0.3228,
+      "box_mIoU": 0.3282,
+      "box_acc@0.5": 0.4186,
+      "presence_recall": 0.8326,
+      "presence_precision": 0.585
+    },
+    "fork": {
+      "n": 118,
+      "e2e_mIoU": 0.2117,
+      "cond_mIoU": 0.2187,
+      "box_mIoU": 0.3079,
+      "box_acc@0.5": 0.2458,
+      "presence_recall": 0.8051,
+      "presence_precision": 0.7422
+    },
+    "spoon": {
+      "n": 105,
+      "e2e_mIoU": 0.1531,
+      "cond_mIoU": 0.1663,
+      "box_mIoU": 0.1883,
+      "box_acc@0.5": 0.1714,
+      "presence_recall": 0.7048,
+      "presence_precision": 0.7184
+    }
+  },
+  "efficiency": {
+    "head_params": 527366,
+    "efficientvit_sam_params": 34792784,
+    "text_encoder_params": 63428096,
+    "head_latency_ms_median": 3.905,
+    "device": "mps",
+    "note": "category embeddings are precomputed, so the text encoder does not run per query"
+  },
+  "localization_vs_segmentation": {
+    "human_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.7897
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.7686
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.8005
+      }
+    },
+    "predicted_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.2602
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.1353
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.3235
+      }
+    }
+  }
+}
