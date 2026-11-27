@@ -1,0 +1,26 @@
+{
+  "device": "cuda",
+  "machine": "x86_64",
+  "torch": "2.14.1+cu130",
+  "n_queries": 50,
+  "batch": 1,
+  "precision": "fp32",
+  "systems": {
+    "ours": {
+      "median_ms": 39.13,
+      "p90_ms": 43.71,
+      "peak_mem_gb": 0.24,
+      "params_total": 35320150,
+      "params_added_by_head": 527366,
+      "text_encoder_params_offline": 63428096,
+      "text_encoder_ms_per_new_category_cpu": 14.56
+    },
+    "groundingdino+efficientvit_sam": {
+      "median_ms": 221.6,
+      "p90_ms": 252.96,
+      "peak_mem_gb": 1.397,
+      "params_total": 207041874
+    }
+  },
+  "gpu": "Tesla T4"
+}
