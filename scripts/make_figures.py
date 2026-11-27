@@ -244,21 +244,22 @@ save(fig, "fig6_teacher_threshold")
 pairs10 = [("Grounding DINO", heads["groundingdino"], heads["human_matched"])]
 if HAS_SAM3 and "human_matched_sam3" in heads:
     pairs10.append(("SAM 3", heads["sam3"], heads["human_matched_sam3"]))
-fig, axes = plt.subplots(1, len(pairs10), figsize=(4.0 * len(pairs10), 3.0), sharey=True, squeeze=False)
+fig, axes = plt.subplots(1, len(pairs10), figsize=(4.2 * len(pairs10), 3.3), sharey=True, squeeze=False)
 for ax, (tname, dist, hum) in zip(axes[0], pairs10):
     grouped_bars(ax, ["All", "Small", "Medium + large"],
-                 {f"Distilled ({tname} boxes)": list(size_triplet(dist)),
+                 {"Distilled (teacher's boxes)": list(size_triplet(dist)),
                   "Human boxes, same pairs": list(size_triplet(hum))},
                  [BLUE, ORANGE], width=0.36, fmt="{:.3f}")
     for j, h in enumerate(size_triplet(heads["human"])):
         ax.hlines(h, j - 0.38, j + 0.38, colors=INK2, linestyles=(0, (1, 2)), linewidth=1.2,
                   label="Human boxes, all pairs" if j == 0 else None)
     d = size_triplet(dist)[0] - size_triplet(hum)[0]
-    ax.set_title(f"Teacher: {tname}  (distilled − human {d:+.3f})", fontsize=9)
+    ax.set_title(f"Teacher: {tname}\ndistilled − human (all) = {d:+.3f}", fontsize=9)
     ax.set_ylim(0, 0.42)
-    ax.legend(loc="upper left", fontsize=7.5)
+fig.legend(*axes[0][0].get_legend_handles_labels(), loc="lower center", ncol=3, fontsize=8,
+           bbox_to_anchor=(0.5, -0.06))
 axes[0][0].set_ylabel("Head mask mIoU (e2e, val)")
-fig.suptitle("Distilled vs human-box supervision (single seed; differences of ~0.01 are within noise)",
+fig.suptitle("Distilled vs human-box supervision, same pairs (single seed: ~0.01 is within noise)",
              x=0.01, ha="left", fontsize=9.5, fontweight="bold", color=INK)
 fig.tight_layout()
 save(fig, "fig10_distilled_vs_human")
