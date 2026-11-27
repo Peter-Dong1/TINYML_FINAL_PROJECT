@@ -65,6 +65,15 @@ gd = load("eval_teacher_groundingdino_val.json")
 heads = {k: load(f"eval_head_{k}_val.json") for k in ("human", "groundingdino", "human_matched")}
 bench = load("benchmark_cuda.json")
 rel = load("teacher_groundingdino_dev.json")
+# SAM 3 rows appear automatically once notebooks/colab_sam3.ipynb has produced its results
+HAS_SAM3 = all((R / f).exists() for f in ("eval_teacher_sam3_val.json", "eval_head_sam3_val.json",
+                                          "teacher_sam3_dev.json"))
+if HAS_SAM3:
+    s3 = load("eval_teacher_sam3_val.json")
+    heads["sam3"] = load("eval_head_sam3_val.json")
+    if (R / "eval_head_human_matched_sam3_val.json").exists():
+        heads["human_matched_sam3"] = load("eval_head_human_matched_sam3_val.json")
+    rel3 = load("teacher_sam3_dev.json")
 
 
 def size_triplet(ev):
@@ -80,14 +89,28 @@ systems = {
     "Ours\n(G-DINO boxes)": heads["groundingdino"],
     "Ours (human,\nmatched pairs)": heads["human_matched"],
 }
+if HAS_SAM3:
+    nat = s3["teacher_native_masks"]
+    systems = {"Human box\n(upper bound)": None,
+               "SAM 3\n(own masks)": "native",
+               "SAM 3 box\n+ EViT-SAM": s3,
+               "Grounding DINO\n+ EViT-SAM": gd,
+               "Ours\n(SAM 3 boxes)": heads["sam3"],
+               "Ours\n(G-DINO boxes)": heads["groundingdino"],
+               "Ours\n(human boxes)": heads["human"]}
 lv = heads["human"]["localization_vs_segmentation"]["human_box"]
 vals = {"All": [], "Small": [], "Medium + large": []}
 for name, ev in systems.items():
-    t = (lv["all"]["mIoU"], lv["small"]["mIoU"], lv["medium+large"]["mIoU"]) if ev is None else size_triplet(ev)
+    if ev is None:
+        t = (lv["all"]["mIoU"], lv["small"]["mIoU"], lv["medium+large"]["mIoU"])
+    elif ev == "native":
+        t = (nat["e2e_mIoU"], nat["small"]["e2e_mIoU"], nat["medium+large"]["e2e_mIoU"])
+    else:
+        t = size_triplet(ev)
     for k, v in zip(vals, t):
         vals[k].append(v)
 
-fig, ax = plt.subplots(figsize=(7.2, 3.3))
+fig, ax = plt.subplots(figsize=(7.2 if len(systems) <= 5 else 9.5, 3.3))
 grouped_bars(ax, list(systems), vals, [BLUE, ORANGE, AQUA])
 ax.set_ylim(0, 0.92)
 ax.set_ylabel("Mask mIoU (e2e, val)")
@@ -103,7 +126,13 @@ src = {
     "Ours (G-DINO sup.)": heads["groundingdino"]["localization_vs_segmentation"]["predicted_box"],
     "Ours (matched human)": heads["human_matched"]["localization_vs_segmentation"]["predicted_box"],
 }
-fig, ax = plt.subplots(figsize=(7.2, 3.1))
+if HAS_SAM3:
+    lvs = heads["sam3"]["localization_vs_segmentation"]
+    src = {"Human\nbox": lvs["human_box"], "SAM 3\nbox": lvs["sam3_box"],
+           "Grounding\nDINO box": lvs["groundingdino_box"], "Ours (SAM 3 sup.)": lvs["predicted_box"],
+           "Ours (G-DINO sup.)": heads["groundingdino"]["localization_vs_segmentation"]["predicted_box"],
+           "Ours (human sup.)": heads["human"]["localization_vs_segmentation"]["predicted_box"]}
+fig, ax = plt.subplots(figsize=(7.2 if len(src) <= 5 else 8.6, 3.1))
 grouped_bars(ax, [k.replace(" (", "\n(") for k in src],
              {"Small": [v["small"]["mIoU"] for v in src.values()],
               "Medium + large": [v["medium+large"]["mIoU"] for v in src.values()]},
@@ -117,18 +146,25 @@ save(fig, "fig2_localization_vs_segmentation")
 # ---------------------------------------------------------------- fig 3: efficiency (small multiples)
 s_ours = bench["systems"]["ours"]
 s_gd = bench["systems"]["groundingdino+efficientvit_sam"]
-panels = [("Median latency (ms)", s_ours["median_ms"], s_gd["median_ms"], "{:.0f}"),
-          ("Peak GPU memory (GB)", s_ours["peak_mem_gb"], s_gd["peak_mem_gb"], "{:.2f}"),
-          ("Parameters (M)", s_ours["params_total"] / 1e6, s_gd["params_total"] / 1e6, "{:.0f}")]
-fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.6))
-for ax, (title, a, b, fmt) in zip(axes, panels):
-    bars = ax.bar(["Ours", "G-DINO +\nEViT-SAM"], [a, b], 0.6, color=[BLUE, GRAY], edgecolor=SURFACE)
-    for bar, v in zip(bars, [a, b]):
-        ax.text(bar.get_x() + bar.get_width() / 2, v * 1.02, fmt.format(v), ha="center", va="bottom",
+eff = [("Ours", s_ours, BLUE), ("G-DINO +\nEViT-SAM", s_gd, GRAY)]
+if "sam3" in bench["systems"]:
+    eff.append(("SAM 3", bench["systems"]["sam3"], "#52514e"))
+panels = [("Median latency (ms)", "median_ms", 1, "{:.0f}"), ("Peak GPU memory (GB)", "peak_mem_gb", 1, "{:.2f}"),
+          ("Parameters (M)", "params_total", 1e6, "{:.0f}")]
+fig, axes = plt.subplots(1, 3, figsize=(7.2 if len(eff) == 2 else 8.6, 2.6))
+for ax, (title, key, div, fmt) in zip(axes, panels):
+    v = [e[1][key] / div for e in eff]
+    bars = ax.bar([e[0] for e in eff], v, 0.6, color=[e[2] for e in eff], edgecolor=SURFACE)
+    for bar, x in zip(bars, v):
+        ax.text(bar.get_x() + bar.get_width() / 2, x * 1.02, fmt.format(x), ha="center", va="bottom",
                 fontsize=8, color=INK)
     ax.set_title(title, fontsize=9)
-    ax.set_ylim(0, b * 1.2)
-    ax.text(0, a + 0.16 * b, f"{b / a:.1f}× lower", ha="center", fontsize=8, color=BLUE, fontweight="bold")
+    ax.set_ylim(0, max(v) * 1.2)
+    note = "\n".join(f"{v[i] / v[0]:.1f}× lower than {eff[i][0].split(chr(10))[0].rstrip(' +')}"
+                      for i in range(1, len(v)))
+    ax.text(0.03, 0.97, note, transform=ax.transAxes, ha="left", va="top", fontsize=7.5, color=BLUE,
+            fontweight="bold")
+    ax.set_ylim(0, max(v) * (1.32 if len(v) == 2 else 1.45))
 fig.suptitle(f"Efficiency per (image, category) query — {bench['gpu']}, batch 1, fp32",
              x=0.01, ha="left", fontsize=10, fontweight="bold", color=INK)
 fig.tight_layout()
@@ -137,14 +173,23 @@ save(fig, "fig3_efficiency")
 # ---------------------------------------------------------------- fig 4: accuracy vs latency
 fig, ax = plt.subplots(figsize=(4.6, 3.2))
 ax.grid(axis="x", color=GRID, linewidth=0.6)
-pts = [("Ours (G-DINO boxes)", s_ours["median_ms"], heads["groundingdino"]["positives"]["e2e_mIoU"], BLUE),
-       ("Grounding DINO + EViT-SAM", s_gd["median_ms"], gd["positives"]["e2e_mIoU"], GRAY)]
-for (name, x, y, c), ha, dx in zip(pts, ("left", "right"), (8, -8)):
+# (name, x, y, color, ha, dx, dy): label placement chosen so labels never overlap
+pts = [("Ours (G-DINO boxes)", s_ours["median_ms"], heads["groundingdino"]["positives"]["e2e_mIoU"], BLUE,
+        "left", 8, -8),
+       ("Grounding DINO + EViT-SAM", s_gd["median_ms"], gd["positives"]["e2e_mIoU"], GRAY, "left", 8, -8)]
+xmax, ymax = 300, 0.7
+if "sam3" in bench["systems"] and HAS_SAM3:
+    pts.insert(0, ("Ours (SAM 3 boxes)", s_ours["median_ms"], heads["sam3"]["positives"]["e2e_mIoU"], BLUE,
+                   "left", 8, 30))
+    pts.append(("SAM 3 (own masks)", bench["systems"]["sam3"]["median_ms"], s3["teacher_native_masks"]["e2e_mIoU"],
+                INK2, "right", -8, -8))
+    xmax, ymax = bench["systems"]["sam3"]["median_ms"] * 1.15, 1.0
+for name, x, y, c, ha, dx, dy in pts:
     ax.scatter(x, y, s=70, color=c, edgecolor=SURFACE, linewidth=2, zorder=3)
-    ax.annotate(f"{name}\n{x:.0f} ms, mIoU {y:.2f}", (x, y), xytext=(dx, -8), textcoords="offset points",
+    ax.annotate(f"{name}\n{x:.0f} ms, mIoU {y:.2f}", (x, y), xytext=(dx, dy), textcoords="offset points",
                 fontsize=8, color=INK, va="top", ha=ha)
-ax.set_xlim(0, 300)
-ax.set_ylim(0, 0.7)
+ax.set_xlim(0, xmax)
+ax.set_ylim(0, ymax)
 ax.set_xlabel("Median end-to-end latency on T4 (ms)")
 ax.set_ylabel("Mask mIoU (e2e, val)")
 ax.set_title("Accuracy vs latency")
@@ -188,6 +233,20 @@ ax.set_title("Teacher confidence threshold, chosen on dev")
 save(fig, "fig6_teacher_threshold")
 
 # ---------------------------------------------------------------- fig 7: teacher reliability by size
+if HAS_SAM3:
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.9))
+    keys = [("All", "positives_all"), ("Small", "positives_small"), ("Medium + large", "positives_medium_large")]
+    for ax, (metric, title) in zip(axes, (("box_mIoU_top1", "Teacher box IoU vs human (dev)"),
+                                          ("skipped_frac", "Positives skipped as low-confidence (dev)"))):
+        grouped_bars(ax, [k for k, _ in keys], {"SAM 3": [rel3[k][metric] for _, k in keys],
+                                               "Grounding DINO": [rel[k][metric] for _, k in keys]},
+                     [BLUE, GRAY], width=0.36)
+        ax.set_ylim(0, 1)
+        ax.set_title(title, fontsize=9)
+    axes[0].legend(loc="upper left")
+    fig.tight_layout()
+    save(fig, "fig7_teacher_reliability")
+    raise SystemExit
 fig, ax = plt.subplots(figsize=(4.8, 3.0))
 groups = [("All", rel["positives_all"]), ("Small", rel["positives_small"]),
           ("Medium + large", rel["positives_medium_large"])]

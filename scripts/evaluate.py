@@ -186,6 +186,12 @@ def main():
         e2e = [r["native_iou"] if r["present"] else 0.0 for r in rows if "native_iou" in r]
         summary["teacher_native_masks"] = {"cond_mIoU": round(float(np.mean(native)), 4),
                                            "e2e_mIoU": round(float(np.mean(e2e)), 4)}
+        for g, keep in (("small", lambda s: s == "small"), ("medium+large", lambda s: s != "small")):
+            sel = [r for r in rows if "native_iou" in r and keep(r["size"])]
+            if sel:
+                summary["teacher_native_masks"][g] = {
+                    "n": len(sel), "cond_mIoU": round(float(np.mean([r["native_iou"] for r in sel])), 4),
+                    "e2e_mIoU": round(float(np.mean([r["native_iou"] if r["present"] else 0.0 for r in sel])), 4)}
     if args.analysis:
         an = defaultdict(lambda: defaultdict(list))
         for r in rows:

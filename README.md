@@ -21,7 +21,7 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 | Grounding head, training, evaluation, error analysis | ✅ |
 | Grounding DINO teacher boxes + reliability + baseline | ✅ `data/teacher_boxes/groundingdino_*.jsonl` (committed) |
 | Heads trained on human / Grounding DINO / matched-human labels | ✅ see results |
-| **SAM 3 teacher** | ⏳ needs gated weights + CUDA GPU — one command, see below |
+| **SAM 3 teacher** | ⏳ access granted; run `notebooks/colab_sam3.ipynb` on Colab |
 | Latency / memory benchmark on one CUDA GPU | ✅ Tesla T4 (Colab), `results/benchmark_cuda.json` |
 
 ## Running the remaining experiments on Colab
@@ -131,22 +131,35 @@ on a 300-image pilot). AdamW 1e-3, one-cycle, batch 32, 40 epochs; checkpoint ch
 mean(dev box IoU, dev presence acc) against the run's own supervision; presence threshold =
 max dev F1.
 
-### SAM 3 (to do on a CUDA machine)
+### SAM 3 (Colab notebook)
+
+Run [`notebooks/colab_sam3.ipynb`](notebooks/colab_sam3.ipynb) on a Colab GPU (A100/L4 recommended; T4 works). It:
+- caches SAM 3 boxes for dev, val and train;
+- picks SAM 3's threshold on dev and scores the SAM 3 baselines;
+- trains the SAM 3-supervised head and the matched human head, and evaluates both;
+- benchmarks all three systems on the same GPU;
+- regenerates the figures.
+
+It pushes progress to the `colab-sam3` branch after every stage, so a rerun after a disconnect resumes where it stopped. You need a GitHub token and a Hugging Face token from an account with `facebook/sam3` access.
+
+Notes:
+- SAM 3 hard-codes CUDA, so it cannot run on a Mac.
+- It is installed with `--no-deps` because its `numpy<2` pin conflicts with Colab. It also needs `setuptools<81` for `pkg_resources`.
+
+The same steps by hand:
 
 ```bash
-git clone https://github.com/facebookresearch/sam3 third_party/sam3 && pip install -e third_party/sam3
+git clone https://github.com/facebookresearch/sam3 third_party/sam3 && pip install --no-deps -e third_party/sam3
+pip install "setuptools<81" iopath ftfy regex psutil
 huggingface-cli login            # account with access to facebook/sam3
 python scripts/cache_teacher_boxes.py --teacher sam3 --splits dev val train
 python scripts/teacher_reliability.py --teacher sam3
 python scripts/evaluate.py --system teacher:sam3           # also scores SAM 3's own masks
-python scripts/train_head.py --supervision sam3 --name sam3
-python scripts/train_head.py --supervision human --retain-from sam3 --name human_matched_sam3
+python scripts/train_head.py --supervision sam3 --teacher-thr auto --name sam3
+python scripts/train_head.py --supervision human --retain-from sam3 --teacher-thr auto --name human_matched_sam3
 python scripts/evaluate.py --system head:sam3 --analysis
-python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda
+python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --run sam3
 ```
-
-The SAM 3 wrapper follows the official `Sam3Processor` API (confidence filter set to 0 so the
-top box and score are always kept) but has not been run yet — no weights.
 
 ## Results (val2017, 793 positives + 793 negatives)
 
