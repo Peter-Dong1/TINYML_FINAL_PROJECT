@@ -184,8 +184,11 @@ xmax, ymax = 300, 0.7
 if "sam3" in bench["systems"] and HAS_SAM3:
     pts.insert(0, ("Ours (SAM 3 boxes)", s_ours["median_ms"], heads["sam3"]["positives"]["e2e_mIoU"], BLUE,
                    "left", 8, 30))
+    # SAM 3's label goes above-left of its point and G-DINO's below-left of its point, so they stay
+    # apart and inside the axes even when the two latencies are close (e.g. on an L40S)
     pts.append(("SAM 3 (own masks)", bench["systems"]["sam3"]["median_ms"], s3["teacher_native_masks"]["e2e_mIoU"],
-                INK2, "right", -8, -8))
+                INK2, "right", -8, 34))
+    pts[-2] = pts[-2][:4] + ("right", -8, -8)
     xmax, ymax = bench["systems"]["sam3"]["median_ms"] * 1.15, 1.0
 for name, x, y, c, ha, dx, dy in pts:
     ax.scatter(x, y, s=70, color=c, edgecolor=SURFACE, linewidth=2, zorder=3)
