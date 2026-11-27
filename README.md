@@ -21,7 +21,7 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 | Grounding head, training, evaluation, error analysis | ✅ |
 | Grounding DINO teacher boxes + reliability + baseline | ✅ `data/teacher_boxes/groundingdino_*.jsonl` (committed) |
 | Heads trained on human / Grounding DINO / matched-human labels | ✅ see results |
-| **SAM 3 teacher** | ⏳ access granted; run `notebooks/colab_sam3.ipynb` on Colab |
+| **SAM 3 teacher** | 🟡 dev + val done (baselines below); train cache 2,607 / 6,340 pairs; SAM 3 head, matched head and SAM 3 benchmark still to run: rerun `notebooks/colab_sam3.ipynb` (resumes) |
 | Latency / memory benchmark on one CUDA GPU | ✅ Tesla T4 (Colab), `results/benchmark_cuda.json` |
 
 ## Running the remaining experiments on Colab
@@ -170,9 +170,22 @@ python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --ru
 | **Ours, human boxes** | 0.243 | 0.127 | 0.303 | 0.312 | 0.63 / 0.82 | 34.8 M + 0.53 M |
 | Ours, Grounding DINO boxes | 0.252 | 0.119 | 0.319 | 0.318 | 0.63 / 0.75 | 34.8 M + 0.53 M |
 | Ours, human boxes on the same retained pairs | 0.235 | 0.093 | 0.308 | 0.314 | 0.64 / 0.70 | 34.8 M + 0.53 M |
-| SAM 3 / Ours, SAM 3 boxes | needs SAM 3 access | | | | | |
+| SAM 3 (its own masks) | 0.652 | 0.554 | 0.702 | – | 0.88 / 0.88 | SAM 3 |
+| SAM 3 box + EViT-SAM L0 | 0.644 | 0.535 | 0.699 | 0.800 | 0.88 / 0.88 | 34.8 M + SAM 3 |
+| Ours, SAM 3 boxes | ⏳ train cache 41 % done | | | | | 34.8 M + 0.53 M |
 
 e2e = mask IoU with abstentions counted as 0; presence threshold chosen on dev.
+
+**SAM 3 vs Grounding DINO as a teacher** (dev, threshold chosen by max presence F1):
+
+| teacher | threshold | presence P / R / F1 | box IoU vs human, all / small / med+large | positives skipped |
+|---|---|---|---|---|
+| SAM 3 | 0.38 | 0.88 / 0.90 / 0.89 | 0.81 / 0.69 / 0.86 | 9.6 % |
+| Grounding DINO-T | 0.33 | 0.73 / 0.87 / 0.79 | 0.71 / 0.52 / 0.78 | 13.0 % |
+
+SAM 3 is the stronger teacher, most of all on small objects (+0.17 box IoU). On val, its box
+through the frozen EfficientViT-SAM decoder (0.644) is almost as good as its own masks (0.652),
+so the small decoder costs very little once the box is right.
 
 **Localization vs segmentation** (proposal eq. 3) — same frozen decoder, different boxes,
 val positives:

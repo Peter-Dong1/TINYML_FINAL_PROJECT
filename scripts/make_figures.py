@@ -66,14 +66,15 @@ heads = {k: load(f"eval_head_{k}_val.json") for k in ("human", "groundingdino", 
 bench = load("benchmark_cuda.json")
 rel = load("teacher_groundingdino_dev.json")
 # SAM 3 rows appear automatically once notebooks/colab_sam3.ipynb has produced its results
-HAS_SAM3 = all((R / f).exists() for f in ("eval_teacher_sam3_val.json", "eval_head_sam3_val.json",
-                                          "teacher_sam3_dev.json"))
-if HAS_SAM3:
+HAS_S3_TEACHER = all((R / f).exists() for f in ("eval_teacher_sam3_val.json", "teacher_sam3_dev.json"))
+HAS_SAM3 = HAS_S3_TEACHER and (R / "eval_head_sam3_val.json").exists()   # SAM 3-supervised head too
+if HAS_S3_TEACHER:
     s3 = load("eval_teacher_sam3_val.json")
+    rel3 = load("teacher_sam3_dev.json")
+if HAS_SAM3:
     heads["sam3"] = load("eval_head_sam3_val.json")
     if (R / "eval_head_human_matched_sam3_val.json").exists():
         heads["human_matched_sam3"] = load("eval_head_human_matched_sam3_val.json")
-    rel3 = load("teacher_sam3_dev.json")
 
 
 def size_triplet(ev):
@@ -89,15 +90,15 @@ systems = {
     "Ours\n(G-DINO boxes)": heads["groundingdino"],
     "Ours (human,\nmatched pairs)": heads["human_matched"],
 }
-if HAS_SAM3:
+if HAS_S3_TEACHER:
     nat = s3["teacher_native_masks"]
     systems = {"Human box\n(upper bound)": None,
                "SAM 3\n(own masks)": "native",
                "SAM 3 box\n+ EViT-SAM": s3,
-               "Grounding DINO\n+ EViT-SAM": gd,
-               "Ours\n(SAM 3 boxes)": heads["sam3"],
-               "Ours\n(G-DINO boxes)": heads["groundingdino"],
-               "Ours\n(human boxes)": heads["human"]}
+               "Grounding DINO\n+ EViT-SAM": gd}
+    if HAS_SAM3:
+        systems["Ours\n(SAM 3 boxes)"] = heads["sam3"]
+    systems.update({"Ours\n(G-DINO boxes)": heads["groundingdino"], "Ours\n(human boxes)": heads["human"]})
 lv = heads["human"]["localization_vs_segmentation"]["human_box"]
 vals = {"All": [], "Small": [], "Medium + large": []}
 for name, ev in systems.items():
@@ -233,7 +234,7 @@ ax.set_title("Teacher confidence threshold, chosen on dev")
 save(fig, "fig6_teacher_threshold")
 
 # ---------------------------------------------------------------- fig 7: teacher reliability by size
-if HAS_SAM3:
+if HAS_S3_TEACHER:
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.9))
     keys = [("All", "positives_all"), ("Small", "positives_small"), ("Medium + large", "positives_medium_large")]
     for ax, (metric, title) in zip(axes, (("box_mIoU_top1", "Teacher box IoU vs human (dev)"),
@@ -243,7 +244,7 @@ if HAS_SAM3:
                      [BLUE, GRAY], width=0.36)
         ax.set_ylim(0, 1)
         ax.set_title(title, fontsize=9)
-    axes[0].legend(loc="upper left")
+    axes[1].legend(loc="upper right")
     fig.tight_layout()
     save(fig, "fig7_teacher_reliability")
     raise SystemExit
