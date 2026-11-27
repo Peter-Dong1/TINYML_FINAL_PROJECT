@@ -10,6 +10,10 @@ frozen prompt encoder / mask decoder. The head is supervised by cached teacher b
 
 Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 
+> **SAM 3 results and what they mean: see [`FINDINGS.md`](FINDINGS.md).** In short, the head adds
+> text prompting at 6–8× lower latency than Grounding DINO or SAM 3. Distilling from SAM 3 matches
+> training on human boxes, but doesn't beat it. The head's localization is the bottleneck.
+
 ## Status
 
 | Step | State |
@@ -21,8 +25,8 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 | Grounding head, training, evaluation, error analysis | ✅ |
 | Grounding DINO teacher boxes + reliability + baseline | ✅ `data/teacher_boxes/groundingdino_*.jsonl` (committed) |
 | Heads trained on human / Grounding DINO / matched-human labels | ✅ see results |
-| **SAM 3 teacher** | ⏳ access granted; run `notebooks/colab_sam3.ipynb` on Colab |
-| Latency / memory benchmark on one CUDA GPU | ✅ Tesla T4 (Colab), `results/benchmark_cuda.json` |
+| **SAM 3 teacher** | ✅ run on MIT Engaging (L40S, bf16 autocast): boxes, reliability, heads, evals. See [`FINDINGS.md`](FINDINGS.md) |
+| Latency / memory benchmark on one CUDA GPU | ✅ Tesla T4 (Colab), `results/benchmark_cuda.json`; all three systems incl. SAM 3 on an L40S, `results/benchmark_cuda_l40s*.json` |
 
 ## Running the remaining experiments on Colab
 
@@ -172,7 +176,10 @@ python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --ru
 | **Ours, human boxes** | 0.243 | 0.127 | 0.303 | 0.312 | 0.63 / 0.82 | 34.8 M + 0.53 M |
 | Ours, Grounding DINO boxes | 0.252 | 0.119 | 0.319 | 0.318 | 0.63 / 0.75 | 34.8 M + 0.53 M |
 | Ours, human boxes on the same retained pairs | 0.235 | 0.093 | 0.308 | 0.314 | 0.64 / 0.70 | 34.8 M + 0.53 M |
-| SAM 3 / Ours, SAM 3 boxes | needs SAM 3 access | | | | | |
+| SAM 3 (own masks) | 0.641 | 0.539 | 0.693 | – | 0.90 / 0.86 | 841 M |
+| SAM 3 + EViT-SAM L0 | 0.633 | 0.522 | 0.690 | 0.802 | 0.90 / 0.86 | 34.8 M + 841 M |
+| Ours, SAM 3 boxes | 0.243 | 0.132 | 0.299 | 0.326 | 0.66 / 0.70 | 34.8 M + 0.53 M |
+| Ours, human boxes on the pairs SAM 3 retained | 0.253 | 0.132 | 0.314 | 0.330 | 0.66 / 0.69 | 34.8 M + 0.53 M |
 
 e2e = mask IoU with abstentions counted as 0; presence threshold chosen on dev.
 
@@ -196,6 +203,10 @@ the human-supervised heads:
 - With the same pairs, teacher boxes do slightly better than human boxes (+0.017 e2e, and
   0.119 vs 0.093 on small objects). This suggests the teacher's boxes are an easier target for
   a small head, rather than a worse one.
+- **Update (SAM 3):** with SAM 3 as the teacher the sign flips (distilled 0.243 vs human, same
+  pairs, 0.253). All of these are single-seed runs, so differences of about 0.01–0.02 are within
+  noise. The supported claim is "distilled ≈ human-supervised", not "distilled is better". See
+  [`FINDINGS.md`](FINDINGS.md) and `fig10_distilled_vs_human`.
 
 Human boxes already give 0.77 on small objects, so the frozen decoder segments small objects
 well; the gap comes from **finding** the object (localization), most of all for small ones.
@@ -225,20 +236,21 @@ Grounding DINO tiny 172 M.
 ## Figures
 
 `figures/` has a PNG (for slides) and a PDF (for the report) of each figure. To regenerate:
-- `python scripts/make_figures.py` rebuilds the charts from `results/*.json`.
+- `python scripts/make_figures.py` rebuilds the charts from `results/*.json`. The figures on this branch were built with `TGSAM_BENCHMARK=benchmark_cuda_l40s_conf05.json`.
 - `python scripts/qualitative.py --run human` rebuilds the example images. It needs the images, the EfficientViT-SAM checkpoint and `outputs/eval/head_human_val_per_pair.jsonl`.
 
 | file | shows |
 |---|---|
 | `fig1_main_results` | mask mIoU of every system: all, small, medium+large |
 | `fig2_localization_vs_segmentation` | same frozen decoder fed human / Grounding DINO / our boxes |
-| `fig3_efficiency` | T4 latency, peak memory, params: ours vs Grounding DINO + EViT-SAM |
+| `fig3_efficiency` | latency, peak memory, params: ours vs Grounding DINO + EViT-SAM vs SAM 3 (on this branch: L40S) |
 | `fig4_accuracy_vs_latency` | accuracy vs latency trade-off |
 | `fig5_per_category` | per-category mask mIoU |
 | `fig6_teacher_threshold` | teacher precision/recall/F1 vs score threshold, chosen on dev |
 | `fig7_teacher_reliability` | teacher box IoU and skipped positives, by object size |
 | `fig8_qualitative_success` | examples where the head finds the object |
 | `fig9_qualitative_failure` | small objects the head misses while the decoder is fine given a good box |
+| `fig10_distilled_vs_human` | distilled (teacher boxes) vs human-box head on the same pairs, per teacher |
 
 ![main results](figures/fig1_main_results.png)
 ![localization vs segmentation](figures/fig2_localization_vs_segmentation.png)
