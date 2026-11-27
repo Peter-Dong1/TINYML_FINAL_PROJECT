@@ -5,6 +5,7 @@ Writes figures/*.png (300 dpi) + figures/*.pdf.
 """
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -63,7 +64,8 @@ def grouped_bars(ax, labels, series, colors, width=0.26, fmt="{:.2f}", label_ser
 gt = load("sanity_gt_box_val.json")
 gd = load("eval_teacher_groundingdino_val.json")
 heads = {k: load(f"eval_head_{k}_val.json") for k in ("human", "groundingdino", "human_matched")}
-bench = load("benchmark_cuda.json")
+# TGSAM_BENCHMARK=benchmark_cuda_l40s.json picks a re-run on another GPU (all systems, same GPU)
+bench = load(os.environ.get("TGSAM_BENCHMARK", "benchmark_cuda.json"))
 rel = load("teacher_groundingdino_dev.json")
 # SAM 3 rows appear automatically once notebooks/colab_sam3.ipynb has produced its results
 HAS_SAM3 = all((R / f).exists() for f in ("eval_teacher_sam3_val.json", "eval_head_sam3_val.json",
@@ -190,7 +192,7 @@ for name, x, y, c, ha, dx, dy in pts:
                 fontsize=8, color=INK, va="top", ha=ha)
 ax.set_xlim(0, xmax)
 ax.set_ylim(0, ymax)
-ax.set_xlabel("Median end-to-end latency on T4 (ms)")
+ax.set_xlabel(f"Median end-to-end latency on {bench.get('gpu', 'GPU').replace('Tesla ', '')} (ms)")
 ax.set_ylabel("Mask mIoU (e2e, val)")
 ax.set_title("Accuracy vs latency")
 save(fig, "fig4_accuracy_vs_latency")

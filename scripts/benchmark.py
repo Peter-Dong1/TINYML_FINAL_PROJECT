@@ -11,13 +11,17 @@ Peak memory: torch.cuda.max_memory_allocated on CUDA; on MPS the driver-allocate
 the run (an upper bound, includes the caching allocator); not measured on CPU.
 Final numbers for the report should come from one CUDA GPU for all systems.
 
-Writes results/benchmark_<device>.json.
+Writes results/benchmark_<device>[_<tag>].json. results/benchmark_cuda.json is the committed Colab
+T4 run; pass --tag (e.g. l40s) for any new GPU so it is not overwritten. Numbers from different
+GPUs must not be mixed in one table: re-run all systems with the same --tag.
 
 Usage:
     python scripts/benchmark.py --systems ours groundingdino [--device cuda] [--n 50]
+    python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --run sam3 --tag l40s
 """
 
 import argparse
+import gc
 import json
 import platform
 import sys
@@ -80,7 +84,16 @@ def main():
     ap.add_argument("--device", default=None)
     ap.add_argument("--run", default="human", help="head run to load for 'ours'")
     ap.add_argument("--n", type=int, default=50)
+    ap.add_argument("--tag", default=None, help="output suffix, e.g. l40s -> results/benchmark_cuda_l40s.json")
+    ap.add_argument("--sam3-precision", default="auto", choices=["auto", "bf16", "fp32"])
+    ap.add_argument("--sam3-conf", type=float, default=0.0,
+                    help="SAM 3 confidence threshold; 0.0 = teacher setting (upsamples every candidate mask), "
+                         "0.5 = SAM 3's default deployment setting")
     args = ap.parse_args()
+    path = RESULTS / (f"benchmark_{torch.device(args.device or default_device()).type}"
+                      + (f"_{args.tag}" if args.tag else "") + ".json")
+    if path.exists() and not args.tag:
+        sys.exit(f"ERROR: {path} exists (committed results); pass --tag <gpu> to write a new file")
     d = torch.device(args.device) if args.device else default_device()
 
     pairs = [p for p in load_pairs("val") if p["label"] == 1][: args.n]
@@ -113,7 +126,8 @@ def main():
                                   "params_total": evit_params + count_params(head),
                                   "params_added_by_head": count_params(head),
                                   "text_encoder_params_offline": text_meta["text_encoder_params"],
-                                  "text_encoder_ms_per_new_category_cpu": text_meta["text_encoder_latency_ms_cpu"]}
+                                  "text_encoder_ms_per_new_category_cpu": text_meta["text_encoder_latency_ms_cpu"],
+                                  "precision": "fp32"}
 
     if "groundingdino" in args.systems:
         from cache_teacher_boxes import GroundingDinoTeacher
@@ -130,12 +144,15 @@ def main():
         reset_mem(d)
         out["systems"]["groundingdino+efficientvit_sam"] = {
             **time_it(gdino, pairs, d), "peak_mem_gb": peak_mem_gb(d),
-            "params_total": evit_params + sum(x.numel() for x in gd.model.parameters())}
-        del gd
+            "params_total": evit_params + sum(x.numel() for x in gd.model.parameters()), "precision": "fp32"}
+        # the gdino closure also references gd: drop both or GD's weights stay resident and are
+        # counted in SAM 3's peak memory below
+        del gdino, gd
+        gc.collect()
 
     if "sam3" in args.systems:
         from cache_teacher_boxes import Sam3Teacher
-        s3 = Sam3Teacher(d)
+        s3 = Sam3Teacher(d, precision=args.sam3_precision, confidence_threshold=args.sam3_conf)
         pil = {k: Image.fromarray(v) for k, v in imgs.items()}
 
         def sam3(p):
@@ -144,10 +161,12 @@ def main():
 
         reset_mem(d)
         out["systems"]["sam3"] = {**time_it(sam3, pairs, d), "peak_mem_gb": peak_mem_gb(d),
-                                  "params_total": sum(x.numel() for x in s3.proc.model.parameters())}
+                                  "params_total": sum(x.numel() for x in s3.proc.model.parameters()),
+                                  "precision": s3.precision, "confidence_threshold": args.sam3_conf}
+    out["note"] = ("peak_mem_gb includes weights already resident on the GPU (EfficientViT-SAM L0 is loaded "
+                   "for every system); 'precision' at top level is the ours/GD setting, see per system")
 
     RESULTS.mkdir(exist_ok=True)
-    path = RESULTS / f"benchmark_{d.type}.json"
     path.write_text(json.dumps(out, indent=2))
     print(json.dumps(out, indent=2))
 
