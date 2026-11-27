@@ -1,0 +1,201 @@
+"""Report figures from the committed results/*.json (no GPU, no retraining).
+
+Writes figures/*.png (300 dpi) + figures/*.pdf.
+    python scripts/make_figures.py
+"""
+
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+R = ROOT / "results"
+OUT = ROOT / "figures"
+
+# reference palette, light mode; first three categorical slots validate all-pairs
+BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+GRAY = "#8a8984"
+INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e1e0d9", "#ffffff"
+
+plt.rcParams.update({
+    "font.family": "DejaVu Sans", "font.size": 9, "axes.edgecolor": GRID, "axes.labelcolor": INK2,
+    "axes.titlesize": 10, "axes.titleweight": "bold", "axes.titlecolor": INK, "axes.titlelocation": "left",
+    "xtick.color": INK2, "ytick.color": INK2, "xtick.major.size": 0, "ytick.major.size": 0,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False,
+    "axes.grid": True, "axes.grid.axis": "y", "grid.color": GRID, "grid.linewidth": 0.6,
+    "axes.axisbelow": True, "figure.facecolor": SURFACE, "axes.facecolor": SURFACE,
+    "legend.frameon": False, "legend.fontsize": 8.5, "savefig.bbox": "tight", "savefig.dpi": 300,
+})
+
+
+def load(name):
+    return json.loads((R / name).read_text())
+
+
+def save(fig, name):
+    OUT.mkdir(exist_ok=True)
+    for ext in ("png", "pdf"):
+        fig.savefig(OUT / f"{name}.{ext}")
+    plt.close(fig)
+    print("wrote", OUT / f"{name}.png")
+
+
+def grouped_bars(ax, labels, series, colors, width=0.26, fmt="{:.2f}", label_series=None):
+    """series: {name: [values]}; 2 px surface gap between adjacent bars; values on chosen series."""
+    x = np.arange(len(labels))
+    n = len(series)
+    for k, ((name, vals), c) in enumerate(zip(series.items(), colors)):
+        pos = x + (k - (n - 1) / 2) * width
+        bars = ax.bar(pos, vals, width * 0.92, color=c, label=name, edgecolor=SURFACE, linewidth=0.8)
+        if label_series is None or name in label_series:
+            for b, v in zip(bars, vals):
+                ax.text(b.get_x() + b.get_width() / 2, v + 0.012, fmt.format(v), ha="center", va="bottom",
+                        fontsize=7, color=INK2)
+    ax.set_xticks(x, labels)
+
+
+# ---------------------------------------------------------------- data
+gt = load("sanity_gt_box_val.json")
+gd = load("eval_teacher_groundingdino_val.json")
+heads = {k: load(f"eval_head_{k}_val.json") for k in ("human", "groundingdino", "human_matched")}
+bench = load("benchmark_cuda.json")
+rel = load("teacher_groundingdino_dev.json")
+
+
+def size_triplet(ev):
+    p, s = ev["positives"], ev["by_size"]
+    return p["e2e_mIoU"], s["small"]["e2e_mIoU"], s["medium+large"]["e2e_mIoU"]
+
+
+# ---------------------------------------------------------------- fig 1: main results
+systems = {
+    "Human box\n(upper bound)": None,
+    "Grounding DINO\n+ EViT-SAM": gd,
+    "Ours\n(human boxes)": heads["human"],
+    "Ours\n(G-DINO boxes)": heads["groundingdino"],
+    "Ours (human,\nmatched pairs)": heads["human_matched"],
+}
+lv = heads["human"]["localization_vs_segmentation"]["human_box"]
+vals = {"All": [], "Small": [], "Medium + large": []}
+for name, ev in systems.items():
+    t = (lv["all"]["mIoU"], lv["small"]["mIoU"], lv["medium+large"]["mIoU"]) if ev is None else size_triplet(ev)
+    for k, v in zip(vals, t):
+        vals[k].append(v)
+
+fig, ax = plt.subplots(figsize=(7.2, 3.3))
+grouped_bars(ax, list(systems), vals, [BLUE, ORANGE, AQUA])
+ax.set_ylim(0, 0.92)
+ax.set_ylabel("Mask mIoU (e2e, val)")
+ax.set_title("Text-prompted segmentation accuracy on COCO val (793 positives)")
+ax.legend(ncol=3, loc="upper right")
+save(fig, "fig1_main_results")
+
+# ---------------------------------------------------------------- fig 2: localization vs segmentation
+src = {
+    "Human\nbox": heads["groundingdino"]["localization_vs_segmentation"]["human_box"],
+    "Grounding\nDINO box": heads["groundingdino"]["localization_vs_segmentation"]["groundingdino_box"],
+    "Ours (human sup.)": heads["human"]["localization_vs_segmentation"]["predicted_box"],
+    "Ours (G-DINO sup.)": heads["groundingdino"]["localization_vs_segmentation"]["predicted_box"],
+    "Ours (matched human)": heads["human_matched"]["localization_vs_segmentation"]["predicted_box"],
+}
+fig, ax = plt.subplots(figsize=(7.2, 3.1))
+grouped_bars(ax, [k.replace(" (", "\n(") for k in src],
+             {"Small": [v["small"]["mIoU"] for v in src.values()],
+              "Medium + large": [v["medium+large"]["mIoU"] for v in src.values()]},
+             [ORANGE, AQUA], width=0.34)
+ax.set_ylim(0, 0.92)
+ax.set_ylabel("Mask mIoU from the frozen decoder")
+ax.set_title("Same frozen EfficientViT-SAM decoder, different input boxes")
+ax.legend(ncol=2, loc="upper right")
+save(fig, "fig2_localization_vs_segmentation")
+
+# ---------------------------------------------------------------- fig 3: efficiency (small multiples)
+s_ours = bench["systems"]["ours"]
+s_gd = bench["systems"]["groundingdino+efficientvit_sam"]
+panels = [("Median latency (ms)", s_ours["median_ms"], s_gd["median_ms"], "{:.0f}"),
+          ("Peak GPU memory (GB)", s_ours["peak_mem_gb"], s_gd["peak_mem_gb"], "{:.2f}"),
+          ("Parameters (M)", s_ours["params_total"] / 1e6, s_gd["params_total"] / 1e6, "{:.0f}")]
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.6))
+for ax, (title, a, b, fmt) in zip(axes, panels):
+    bars = ax.bar(["Ours", "G-DINO +\nEViT-SAM"], [a, b], 0.6, color=[BLUE, GRAY], edgecolor=SURFACE)
+    for bar, v in zip(bars, [a, b]):
+        ax.text(bar.get_x() + bar.get_width() / 2, v * 1.02, fmt.format(v), ha="center", va="bottom",
+                fontsize=8, color=INK)
+    ax.set_title(title, fontsize=9)
+    ax.set_ylim(0, b * 1.2)
+    ax.text(0, a + 0.16 * b, f"{b / a:.1f}× lower", ha="center", fontsize=8, color=BLUE, fontweight="bold")
+fig.suptitle(f"Efficiency per (image, category) query — {bench['gpu']}, batch 1, fp32",
+             x=0.01, ha="left", fontsize=10, fontweight="bold", color=INK)
+fig.tight_layout()
+save(fig, "fig3_efficiency")
+
+# ---------------------------------------------------------------- fig 4: accuracy vs latency
+fig, ax = plt.subplots(figsize=(4.6, 3.2))
+ax.grid(axis="x", color=GRID, linewidth=0.6)
+pts = [("Ours (G-DINO boxes)", s_ours["median_ms"], heads["groundingdino"]["positives"]["e2e_mIoU"], BLUE),
+       ("Grounding DINO + EViT-SAM", s_gd["median_ms"], gd["positives"]["e2e_mIoU"], GRAY)]
+for (name, x, y, c), ha, dx in zip(pts, ("left", "right"), (8, -8)):
+    ax.scatter(x, y, s=70, color=c, edgecolor=SURFACE, linewidth=2, zorder=3)
+    ax.annotate(f"{name}\n{x:.0f} ms, mIoU {y:.2f}", (x, y), xytext=(dx, -8), textcoords="offset points",
+                fontsize=8, color=INK, va="top", ha=ha)
+ax.set_xlim(0, 300)
+ax.set_ylim(0, 0.7)
+ax.set_xlabel("Median end-to-end latency on T4 (ms)")
+ax.set_ylabel("Mask mIoU (e2e, val)")
+ax.set_title("Accuracy vs latency")
+save(fig, "fig4_accuracy_vs_latency")
+
+# ---------------------------------------------------------------- fig 5: per category
+cats = ["bottle", "bowl", "cup", "fork", "spoon"]
+fig, ax = plt.subplots(figsize=(7.2, 3.0))
+grouped_bars(ax, cats,
+             {"Grounding DINO + EViT-SAM": [gd["by_category"][c]["e2e_mIoU"] for c in cats],
+              "Ours (G-DINO boxes)": [heads["groundingdino"]["by_category"][c]["e2e_mIoU"] for c in cats],
+              "Ours (human boxes)": [heads["human"]["by_category"][c]["e2e_mIoU"] for c in cats]},
+             [GRAY, BLUE, ORANGE])
+ax.set_ylim(0, 0.92)
+ax.set_yticks(np.arange(0, 0.71, 0.1))
+ax.set_ylabel("Mask mIoU (e2e, val)")
+ax.set_title("Per-category accuracy")
+ax.legend(ncol=3, loc="upper right")
+save(fig, "fig5_per_category")
+
+# ---------------------------------------------------------------- fig 6: teacher threshold sweep
+sw = [r for r in rel["threshold_sweep"] if r["threshold"] <= 0.9]  # above 0.9 nothing is predicted
+t = [r["threshold"] for r in sw]
+fig, ax = plt.subplots(figsize=(4.8, 3.0))
+ax.grid(axis="x", color=GRID, linewidth=0.6)
+for key, c in (("precision", BLUE), ("recall", ORANGE), ("f1", AQUA)):
+    ys = [r[key] for r in sw]
+    ax.plot(t, ys, color=c, linewidth=2)
+    lx, dy = {"precision": (0.55, 0.06), "recall": (0.55, -0.09), "f1": (0.62, 0.07)}[key]
+    ly = float(np.interp(lx, t, ys)) + dy
+    ax.text(lx, ly, key.upper() if key == "f1" else key.capitalize(), color=INK, fontsize=8.5, ha="left")
+thr = rel["chosen_threshold"]
+ax.axvline(thr, color=INK2, linewidth=1, linestyle=(0, (3, 3)))
+ax.text(thr + 0.01, 0.05, f"chosen {thr:.2f}\n(max F1 {rel['presence_at_chosen']['f1']:.2f})",
+        fontsize=8, color=INK2)
+ax.set_xlim(0, 0.92)
+ax.set_ylim(0, 1.05)
+ax.set_xlabel("Grounding DINO score threshold")
+ax.set_ylabel("Presence metric (dev)")
+ax.set_title("Teacher confidence threshold, chosen on dev")
+save(fig, "fig6_teacher_threshold")
+
+# ---------------------------------------------------------------- fig 7: teacher reliability by size
+fig, ax = plt.subplots(figsize=(4.8, 3.0))
+groups = [("All", rel["positives_all"]), ("Small", rel["positives_small"]),
+          ("Medium + large", rel["positives_medium_large"])]
+grouped_bars(ax, [g for g, _ in groups],
+             {"Box IoU vs human (top-1)": [d["box_mIoU_top1"] for _, d in groups],
+              "Positives skipped (low score)": [d["skipped_frac"] for _, d in groups]},
+             [BLUE, ORANGE], width=0.36)
+ax.set_ylim(0, 1)
+ax.set_title("Grounding DINO as a teacher (dev)")
+ax.legend(loc="upper left")
+save(fig, "fig7_teacher_reliability")

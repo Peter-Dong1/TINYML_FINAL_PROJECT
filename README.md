@@ -207,6 +207,28 @@ prompt encoder + mask decoder 9.6 ms, grounding head 3.9 ms. Parameters: Efficie
 Grounding DINO tiny 172 M.
 
 
+## Figures
+
+`figures/` has a PNG (for slides) and a PDF (for the report) of each figure. To regenerate:
+- `python scripts/make_figures.py` rebuilds the charts from `results/*.json`.
+- `python scripts/qualitative.py --run human` rebuilds the example images. It needs the images, the EfficientViT-SAM checkpoint and `outputs/eval/head_human_val_per_pair.jsonl`.
+
+| file | shows |
+|---|---|
+| `fig1_main_results` | mask mIoU of every system: all, small, medium+large |
+| `fig2_localization_vs_segmentation` | same frozen decoder fed human / Grounding DINO / our boxes |
+| `fig3_efficiency` | T4 latency, peak memory, params: ours vs Grounding DINO + EViT-SAM |
+| `fig4_accuracy_vs_latency` | accuracy vs latency trade-off |
+| `fig5_per_category` | per-category mask mIoU |
+| `fig6_teacher_threshold` | teacher precision/recall/F1 vs score threshold, chosen on dev |
+| `fig7_teacher_reliability` | teacher box IoU and skipped positives, by object size |
+| `fig8_qualitative_success` | examples where the head finds the object |
+| `fig9_qualitative_failure` | small objects the head misses while the decoder is fine given a good box |
+
+![main results](figures/fig1_main_results.png)
+![localization vs segmentation](figures/fig2_localization_vs_segmentation.png)
+![efficiency](figures/fig3_efficiency.png)
+
 ## Layout
 
 ```
