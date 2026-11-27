@@ -1,0 +1,56 @@
+{
+  "name": "human_matched_sam3",
+  "supervision": "human",
+  "retain_from": "sam3",
+  "teacher_thr": 0.44,
+  "n_train_pairs": 5910,
+  "n_train_positives": 2740,
+  "dropped_train_positives": {
+    "small": 236,
+    "medium": 130,
+    "large": 64
+  },
+  "dropped_dev_positives": {
+    "small": 26,
+    "medium": 20,
+    "large": 7
+  },
+  "head_params": 527366,
+  "best_epoch": 28,
+  "best": {
+    "epoch": 28,
+    "l1": 0.0692,
+    "giou": 0.3397,
+    "pres": 0.1792,
+    "attn": 0.0151,
+    "dev_loss": 7.6018,
+    "dev_box_iou": 0.3526,
+    "dev_presence_acc@0.5": 0.7119,
+    "elapsed_s": 119.6,
+    "dev_select_score": 0.5322
+  },
+  "dev_presence_threshold": 0.06,
+  "dev_presence_f1": 0.7149,
+  "train_time_s": 171.5,
+  "device": "cuda",
+  "args": {
+    "supervision": "human",
+    "retain_from": "sam3",
+    "teacher_thr": "auto",
+    "name": "human_matched_sam3",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "no_center_text": false,
+    "seed": 0,
+    "limit_images": null
+  }
+}
