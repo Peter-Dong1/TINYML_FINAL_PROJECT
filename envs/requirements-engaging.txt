@@ -1,0 +1,29 @@
+# Single CUDA env for everything on MIT Engaging (L40S): project code + native SAM 3 teacher.
+# Install with envs/setup_engaging_env.sh (it also installs third_party/sam3 in editable mode).
+# Exact resolved versions: envs/tgsam-engaging.lock.txt
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.10.0          # SAM 3 README's pinned build (needs torch>=2.7, CUDA>=12.6)
+torchvision==0.25.0
+numpy>=1.26,<2         # SAM 3 pins numpy<2
+setuptools<81          # sam3.model_builder imports pkg_resources (removed in setuptools 81)
+pillow
+pycocotools
+tqdm
+matplotlib
+timm>=1.0.17           # SAM 3 needs >=1.0.17
+einops
+opencv-python-headless<4.12   # 4.12+ requires numpy>=2
+scipy
+huggingface-hub
+omegaconf
+torchprofile
+onnx                   # efficientvit imports onnx + onnxsim at module load (apps/utils/export.py)
+onnxsim
+transformers>=4.45,<5  # CLIP text encoder + Grounding DINO teacher (same major as the committed GD boxes)
+segment-anything @ git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf
+# SAM 3 runtime deps (from third_party/sam3/pyproject.toml)
+ftfy==6.1.1
+regex
+iopath>=0.1.10
+typing_extensions
+psutil

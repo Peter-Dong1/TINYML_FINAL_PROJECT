@@ -37,6 +37,8 @@ Open it in Colab (File → Open notebook → GitHub tab, or upload the file), pi
 
 ## Setup
 
+**MIT Engaging (CUDA / SLURM):** see [`environment.md`](environment.md) (one Python 3.12 env incl. native SAM 3, `slurm/*.sbatch`). The steps below are the macOS setup.
+
 ```bash
 conda create -y -n tinyml-ground python=3.11
 conda activate tinyml-ground
@@ -158,7 +160,7 @@ python scripts/evaluate.py --system teacher:sam3           # also scores SAM 3's
 python scripts/train_head.py --supervision sam3 --teacher-thr auto --name sam3
 python scripts/train_head.py --supervision human --retain-from sam3 --teacher-thr auto --name human_matched_sam3
 python scripts/evaluate.py --system head:sam3 --analysis
-python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --run sam3
+python scripts/benchmark.py --systems ours groundingdino sam3 --device cuda --run sam3 --tag <gpu>  # new file, all systems on one GPU
 ```
 
 ## Results (val2017, 793 positives + 793 negatives)
