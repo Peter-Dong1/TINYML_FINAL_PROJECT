@@ -56,8 +56,13 @@ def sync(device):
 
 
 def teacher_thr(name):
+    """Dev-chosen threshold. No silent 0.5 fallback: that would score val at a threshold never
+    chosen on dev (the colab-sam3 eval did exactly that). Use --presence-thr to override."""
     f = RESULTS / f"teacher_{name}_dev.json"
-    return json.loads(f.read_text())["chosen_threshold"] if f.exists() else 0.5
+    if not f.exists():
+        sys.exit(f"ERROR: {f} missing — run scripts/teacher_reliability.py --teacher {name} first "
+                 f"(or pass --presence-thr explicitly)")
+    return json.loads(f.read_text())["chosen_threshold"]
 
 
 def summarize(rows):
@@ -170,6 +175,8 @@ def main():
                             row["analysis"][f"{tname}_box"] = mask_iou(sam.decode_box(tr["box_xyxy"])[0], gt)
             rows.append(row)
 
+    if len(rows) != len(load_pairs(args.split)):
+        sys.exit(f"ERROR: evaluated {len(rows)} pairs but {args.split} has {len(load_pairs(args.split))}; not writing results")
     summary = {"system": args.system, "split": args.split, "presence_threshold": thr,
                "n_pairs": len(rows), **summarize(rows)}
     if kind == "head":
