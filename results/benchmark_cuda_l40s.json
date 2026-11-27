@@ -1,0 +1,37 @@
+{
+  "device": "cuda",
+  "machine": "x86_64",
+  "torch": "2.10.0+cu128",
+  "n_queries": 50,
+  "batch": 1,
+  "precision": "fp32",
+  "systems": {
+    "ours": {
+      "median_ms": 11.69,
+      "p90_ms": 13.9,
+      "peak_mem_gb": 0.241,
+      "params_total": 35320150,
+      "params_added_by_head": 527366,
+      "text_encoder_params_offline": 63428096,
+      "text_encoder_ms_per_new_category_cpu": 14.56,
+      "precision": "fp32"
+    },
+    "groundingdino+efficientvit_sam": {
+      "median_ms": 70.16,
+      "p90_ms": 77.13,
+      "peak_mem_gb": 1.398,
+      "params_total": 207041874,
+      "precision": "fp32"
+    },
+    "sam3": {
+      "median_ms": 82.7,
+      "p90_ms": 83.54,
+      "peak_mem_gb": 5.169,
+      "params_total": 840509750,
+      "precision": "bf16-autocast",
+      "confidence_threshold": 0.0
+    }
+  },
+  "gpu": "NVIDIA L40S",
+  "note": "peak_mem_gb includes weights already resident on the GPU (EfficientViT-SAM L0 is loaded for every system); 'precision' at top level is the ours/GD setting, see per system"
+}
