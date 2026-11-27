@@ -167,7 +167,8 @@ for ax, (title, key, div, fmt) in zip(axes, panels):
     ax.text(0.03, 0.97, note, transform=ax.transAxes, ha="left", va="top", fontsize=7.5, color=BLUE,
             fontweight="bold")
     ax.set_ylim(0, max(v) * (1.32 if len(v) == 2 else 1.45))
-fig.suptitle(f"Efficiency per (image, category) query — {bench['gpu']}, batch 1, fp32",
+prec = "fp32" + (", SAM 3 bf16" if bench["systems"].get("sam3", {}).get("precision", "fp32") != "fp32" else "")
+fig.suptitle(f"Efficiency per (image, category) query — {bench['gpu']}, batch 1, {prec}",
              x=0.01, ha="left", fontsize=10, fontweight="bold", color=INK)
 fig.tight_layout()
 save(fig, "fig3_efficiency")
