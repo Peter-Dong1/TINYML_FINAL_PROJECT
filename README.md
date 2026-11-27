@@ -24,6 +24,17 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 | **SAM 3 teacher** | ⏳ needs gated weights + CUDA GPU — one command, see below |
 | Final latency / memory benchmark on one CUDA GPU | ⏳ `scripts/benchmark.py` (MPS numbers below are dev-only) |
 
+## Running the remaining experiments on Colab
+
+[`notebooks/colab_remaining_runs.ipynb`](notebooks/colab_remaining_runs.ipynb) does the following on a Colab GPU:
+- sets everything up;
+- trains and evaluates the Grounding DINO-supervised head and the matched human head;
+- runs the CUDA benchmark;
+- optionally runs SAM 3;
+- pushes `results/` to the `colab-results` branch.
+
+Open it in Colab (File → Open notebook → GitHub tab, or upload the file), pick a GPU runtime and choose Run all. It needs a GitHub token for this private repo.
+
 ## Setup
 
 ```bash
