@@ -5,6 +5,7 @@ so the script is safe to re-run.
 
 Usage:
     python scripts/download_images.py [--splits train dev val] [--workers 16]
+    python scripts/download_images.py --splits --distill-pool 20000   # first N images of data/distill/pool.jsonl
 """
 
 import argparse
@@ -18,7 +19,7 @@ from pathlib import Path
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from tgsam.paths import PAIRS, image_path  # noqa: E402
+from tgsam.paths import DATA, PAIRS, image_path  # noqa: E402
 
 BASE_URL = "http://images.cocodataset.org"
 
@@ -43,11 +44,17 @@ def fetch(coco_split: str, file_name: str, retries: int = 3) -> str | None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--splits", nargs="+", default=["train", "dev", "val"])
+    ap.add_argument("--splits", nargs="*", default=["train", "dev", "val"])
     ap.add_argument("--workers", type=int, default=16)
+    ap.add_argument("--distill-pool", type=int, default=0, help="also fetch the first N pool images")
     args = ap.parse_args()
 
     todo = set()
+    if args.distill_pool:
+        with open(DATA / "distill" / "pool.jsonl") as f:
+            for _, line in zip(range(args.distill_pool), f):
+                p = json.loads(line)
+                todo.add((p["coco_split"], p["file_name"]))
     for split in args.splits:
         for line in open(PAIRS / f"{split}.jsonl"):
             p = json.loads(line)

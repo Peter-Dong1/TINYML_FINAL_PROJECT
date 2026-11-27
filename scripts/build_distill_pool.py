@@ -14,6 +14,8 @@ never reads that file.
 Outputs:
     data/distill/pool.jsonl       one image per line: image_id, file_name, width, height, coco_split, rank
     data/distill/pool_coco.jsonl  one image per line: image_id, {category: [instances]} (human arm only)
+    data/distill/dev.jsonl, dev_coco.jsonl   the same for the 300 dev images (model selection; the
+                                  distillation arm labels them with SAM 3 instead of using dev_coco)
 
 Usage:
     python scripts/build_distill_pool.py --size 20000 [--seed 0]
@@ -58,26 +60,26 @@ def main():
         sys.exit(f"ERROR: only {len(order)} images available")
 
     OUT.mkdir(parents=True, exist_ok=True)
-    with open(OUT / "pool.jsonl", "w") as f:
-        for rank, iid in enumerate(order):
-            im = images[iid]
-            f.write(json.dumps({"image_id": iid, "file_name": im["file_name"], "width": im["width"],
-                                "height": im["height"], "coco_split": "train2017", "rank": rank}) + "\n")
-
-    # human-label comparison arm only
+    dev_order = sorted(dev_ids)
     cat_name = {cid: name for name, cid in CATEGORIES.items()}
-    in_pool = set(order)
+    wanted = set(order) | dev_ids
     anns = defaultdict(lambda: {c: [] for c in CATEGORIES})
     for a in coco["annotations"]:
-        if a["image_id"] in in_pool and a["category_id"] in cat_name:
+        if a["image_id"] in wanted and a["category_id"] in cat_name:
             x, y, w, h = a["bbox"]
             anns[a["image_id"]][cat_name[a["category_id"]]].append(
                 {"ann_id": a["id"], "bbox_xyxy": [x, y, x + w, y + h], "area": a["area"],
                  "iscrowd": a["iscrowd"], "segmentation": a["segmentation"]})
-    with open(OUT / "pool_coco.jsonl", "w") as f:
-        for iid in order:
-            f.write(json.dumps({"image_id": iid, "categories": anns[iid] if iid in anns else
-                                {c: [] for c in CATEGORIES}}) + "\n")
+    for name, ids in (("pool", order), ("dev", dev_order)):
+        with open(OUT / f"{name}.jsonl", "w") as f:
+            for rank, iid in enumerate(ids):
+                im = images[iid]
+                f.write(json.dumps({"image_id": iid, "file_name": im["file_name"], "width": im["width"],
+                                    "height": im["height"], "coco_split": "train2017", "rank": rank}) + "\n")
+        with open(OUT / f"{name}_coco.jsonl", "w") as f:  # human-label comparison arm only
+            for iid in ids:
+                f.write(json.dumps({"image_id": iid, "categories": anns[iid] if iid in anns else
+                                    {c: [] for c in CATEGORIES}}) + "\n")
 
     n_train = sum(1 for i in order if i in set(train_ids))
     pos = {c: sum(1 for i in order if anns.get(i, {}).get(c)) for c in CATEGORIES}
