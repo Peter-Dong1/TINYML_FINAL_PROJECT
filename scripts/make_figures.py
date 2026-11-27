@@ -249,7 +249,8 @@ if HAS_SAM3:
                      [BLUE, GRAY], width=0.36)
         ax.set_ylim(0, 1)
         ax.set_title(title, fontsize=9)
-    axes[0].legend(loc="upper left")
+    # legend in the right panel's empty upper half, so it never covers the left panel's bar labels
+    axes[1].legend(*axes[0].get_legend_handles_labels(), loc="upper right")
     fig.tight_layout()
     save(fig, "fig7_teacher_reliability")
     raise SystemExit
