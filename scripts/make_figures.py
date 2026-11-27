@@ -241,25 +241,43 @@ save(fig, "fig6_teacher_threshold")
 # ---------------------------------------------------------------- fig 10: distilled vs human boxes
 # The project's distillation question: same head, same frozen EViT-SAM, same (teacher-retained)
 # pairs; only the box targets differ (teacher boxes vs human boxes). One panel per teacher.
-pairs10 = [("Grounding DINO", heads["groundingdino"], heads["human_matched"])]
+# With results/seed_summary.json (scripts/seed_summary.py) bars are seed means with ±1 std error bars.
+seeds = load("seed_summary.json") if (R / "seed_summary.json").exists() else {}
+SIZE_KEYS = ("e2e_mIoU", "small_e2e_mIoU", "medium_large_e2e_mIoU")
+
+
+def mean_std(name):
+    if name in seeds:
+        return [seeds[name]["mean"][k] for k in SIZE_KEYS], [seeds[name]["std"][k] for k in SIZE_KEYS], len(seeds[name]["seeds"])
+    return list(size_triplet(heads[name])), [0.0] * 3, 1
+
+
+pairs10 = [("Grounding DINO", "groundingdino", "human_matched")]
 if HAS_SAM3 and "human_matched_sam3" in heads:
-    pairs10.append(("SAM 3", heads["sam3"], heads["human_matched_sam3"]))
+    pairs10.append(("SAM 3", "sam3", "human_matched_sam3"))
+n_seeds = min(mean_std(n)[2] for _, a_, b_ in pairs10 for n in (a_, b_))
 fig, axes = plt.subplots(1, len(pairs10), figsize=(4.2 * len(pairs10), 3.3), sharey=True, squeeze=False)
-for ax, (tname, dist, hum) in zip(axes[0], pairs10):
+for ax, (tname, dname, hname) in zip(axes[0], pairs10):
+    (dm, ds, _), (hm, hs, _) = mean_std(dname), mean_std(hname)
     grouped_bars(ax, ["All", "Small", "Medium + large"],
-                 {"Distilled (teacher's boxes)": list(size_triplet(dist)),
-                  "Human boxes, same pairs": list(size_triplet(hum))},
+                 {"Distilled (teacher's boxes)": dm, "Human boxes, same pairs": hm},
                  [BLUE, ORANGE], width=0.36, fmt="{:.3f}")
-    for j, h in enumerate(size_triplet(heads["human"])):
+    if n_seeds > 1:
+        x = np.arange(3)
+        for off, m, sd in ((-0.18, dm, ds), (0.18, hm, hs)):
+            ax.errorbar(x + off, m, yerr=sd, fmt="none", ecolor=INK, elinewidth=1, capsize=3)
+    for j, h in enumerate(mean_std("human")[0]):
         ax.hlines(h, j - 0.38, j + 0.38, colors=INK2, linestyles=(0, (1, 2)), linewidth=1.2,
                   label="Human boxes, all pairs" if j == 0 else None)
-    d = size_triplet(dist)[0] - size_triplet(hum)[0]
-    ax.set_title(f"Teacher: {tname}\ndistilled − human (all) = {d:+.3f}", fontsize=9)
+    d = dm[0] - hm[0]
+    pm = f" (± {np.hypot(ds[0], hs[0]):.3f})" if n_seeds > 1 else ""
+    ax.set_title(f"Teacher: {tname}\ndistilled − human (all) = {d:+.3f}{pm}", fontsize=9)
     ax.set_ylim(0, 0.42)
 fig.legend(*axes[0][0].get_legend_handles_labels(), loc="lower center", ncol=3, fontsize=8,
            bbox_to_anchor=(0.5, -0.06))
 axes[0][0].set_ylabel("Head mask mIoU (e2e, val)")
-fig.suptitle("Distilled vs human-box supervision, same pairs (single seed: ~0.01 is within noise)",
+note = (f"mean ± std over {n_seeds} seeds" if n_seeds > 1 else "single seed: ~0.01 is within noise")
+fig.suptitle(f"Distilled vs human-box supervision, same pairs ({note})",
              x=0.01, ha="left", fontsize=9.5, fontweight="bold", color=INK)
 fig.tight_layout()
 save(fig, "fig10_distilled_vs_human")
