@@ -22,7 +22,7 @@ Categories: cup, bottle, bowl, fork, spoon (COCO 2017).
 | Grounding DINO teacher boxes + reliability + baseline | ✅ `data/teacher_boxes/groundingdino_*.jsonl` (committed) |
 | Heads trained on human / Grounding DINO / matched-human labels | ✅ see results |
 | **SAM 3 teacher** | ⏳ needs gated weights + CUDA GPU — one command, see below |
-| Final latency / memory benchmark on one CUDA GPU | ⏳ `scripts/benchmark.py` (MPS numbers below are dev-only) |
+| Latency / memory benchmark on one CUDA GPU | ✅ Tesla T4 (Colab), `results/benchmark_cuda.json` |
 
 ## Running the remaining experiments on Colab
 
@@ -155,8 +155,8 @@ top box and score are always kept) but has not been run yet — no weights.
 | Human box → EViT-SAM L0 (upper bound) | 0.790 | 0.769 | 0.800 | 1.000 | – | 34.8 M |
 | Grounding DINO-T + EViT-SAM L0 | 0.554 | 0.366 | 0.650 | 0.710 | 0.74 / 0.81 | 34.8 M + 172 M |
 | **Ours, human boxes** | 0.243 | 0.127 | 0.303 | 0.312 | 0.63 / 0.82 | 34.8 M + 0.53 M |
-| Ours, Grounding DINO boxes | running | | | | | 34.8 M + 0.53 M |
-| Ours, human boxes on the same retained pairs | running | | | | | 34.8 M + 0.53 M |
+| Ours, Grounding DINO boxes | 0.252 | 0.119 | 0.319 | 0.318 | 0.63 / 0.75 | 34.8 M + 0.53 M |
+| Ours, human boxes on the same retained pairs | 0.235 | 0.093 | 0.308 | 0.314 | 0.64 / 0.70 | 34.8 M + 0.53 M |
 | SAM 3 / Ours, SAM 3 boxes | needs SAM 3 access | | | | | |
 
 e2e = mask IoU with abstentions counted as 0; presence threshold chosen on dev.
@@ -169,6 +169,18 @@ val positives:
 | human (COCO) box | 0.790 | 0.769 | 0.800 |
 | Grounding DINO box | 0.627 | 0.480 | 0.702 |
 | our head (human-supervised) | 0.260 | 0.135 | 0.324 |
+| our head (Grounding DINO-supervised) | 0.275 | 0.139 | 0.344 |
+| our head (human, matched pairs) | 0.262 | 0.110 | 0.339 |
+
+**Teacher vs human supervision.** The head trained on Grounding DINO boxes matches or beats
+the human-supervised heads:
+- 0.252 e2e mIoU, vs 0.243 for human boxes on all pairs and 0.235 for human boxes on the same
+  retained pairs.
+- Both teacher-filtered runs train on 2,688 positives instead of 3,170. 482 were dropped as
+  low-confidence, 61 % of them small.
+- With the same pairs, teacher boxes do slightly better than human boxes (+0.017 e2e, and
+  0.119 vs 0.093 on small objects). This suggests the teacher's boxes are an easier target for
+  a small head, rather than a worse one.
 
 Human boxes already give 0.77 on small objects, so the frozen decoder segments small objects
 well; the gap comes from **finding** the object (localization), most of all for small ones.
@@ -176,6 +188,18 @@ well; the gap comes from **finding** the object (localization), most of all for 
 **Teacher reliability** (Grounding DINO on dev, threshold 0.33 chosen by presence F1): top-1 box
 IoU vs human 0.71 (small 0.52, medium+large 0.78); positives skipped as not confident 13 %
 (small 21 %, medium+large 10 %); presence precision 0.73, recall 0.87.
+
+**Efficiency, Tesla T4 (Colab), batch 1, fp32, 50 val queries** (`results/benchmark_cuda.json`).
+End-to-end time is per (image, category) → mask:
+
+| system | median latency | p90 | peak GPU memory | params |
+|---|---|---|---|---|
+| **Ours** (EViT-SAM L0 encoder + head + decoder) | **39.1 ms** | 43.7 ms | **0.24 GB** | 35.3 M |
+| Grounding DINO-T + EViT-SAM L0 | 221.6 ms | 253.0 ms | 1.40 GB | 207.0 M |
+
+- Ours is 5.7× faster, uses 5.8× less memory and has 5.9× fewer parameters.
+- The head alone takes 2.7 ms on the T4.
+- The CLIP text encoder (63.4 M params, ~15 ms on CPU) runs once per new category name, offline.
 
 **Efficiency** (M3 Pro, MPS, batch 1 — development numbers): EfficientViT-SAM L0 encoder 35 ms,
 prompt encoder + mask decoder 9.6 ms, grounding head 3.9 ms. Parameters: EfficientViT-SAM L0
