@@ -69,7 +69,7 @@ and `PYTHONFAULTHANDLER=1`.
 
 | script | does |
 |---|---|
-| `slurm/sam3_smoke.sbatch` | SAM 3 on 3 dev images (bf16 and fp32) → `outputs/smoke/`, validated, compared with the colab-sam3 dev rows |
+| `slurm/sam3_smoke.sbatch` | SAM 3 on 3 dev images (8 pairs) → `outputs/smoke/`, validated, compared with the colab-sam3 dev rows |
 | `slurm/sam3_teacher.sbatch` | SAM 3 dev → val → train → `data/teacher_boxes/sam3_*.jsonl`, resumable, validated at the end |
 | `slurm/sam3_downstream.sbatch` | reliability (threshold on dev), `teacher:sam3` eval, sam3 + human_matched_sam3 heads, their evals |
 | `slurm/benchmark.sbatch` | ours / Grounding DINO + EViT-SAM / SAM 3 on one L40S → `results/benchmark_cuda_l40s.json` |

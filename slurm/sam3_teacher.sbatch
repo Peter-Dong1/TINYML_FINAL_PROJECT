@@ -11,9 +11,8 @@
 # Resumable: cached pair_ids are skipped (flushed after every image), so if the job hits the 6 h
 # limit or dies, just `sbatch slurm/sam3_teacher.sbatch` again. Set AUTO_RESUBMIT=1 at submit time
 # (sbatch --export=ALL,AUTO_RESUBMIT=1 ...) to have it queue its own continuation 10 min before
-# the limit. SAM3_PRECISION=fp32 overrides bf16 (do not mix precisions across splits).
+# the limit.
 source slurm/common.sh
-SAM3_PRECISION="${SAM3_PRECISION:-bf16}"
 SPLITS="${SPLITS:-dev val train}"
 
 on_timeout() {
@@ -27,7 +26,7 @@ on_timeout() {
 trap on_timeout USR1
 
 # run in the background + wait so the USR1 trap fires while python is running
-python scripts/cache_teacher_boxes.py --teacher sam3 --splits $SPLITS --sam3-precision "$SAM3_PRECISION" &
+python scripts/cache_teacher_boxes.py --teacher sam3 --splits $SPLITS &
 pid=$!
 set +e; wait $pid; rc=$?
 if [ $rc -gt 128 ] && kill -0 $pid 2>/dev/null; then wait $pid; rc=$?; fi   # wait was interrupted by the trap

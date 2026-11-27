@@ -26,13 +26,12 @@ does not end up with one line per pair (or per selected pair with --limit-images
 resumes: already-cached pair_ids are skipped and a truncated last line is dropped and redone.
 
 Usage:
-    python scripts/cache_teacher_boxes.py --teacher sam3 --splits dev val train [--sam3-precision bf16]
+    python scripts/cache_teacher_boxes.py --teacher sam3 --splits dev val train
     python scripts/cache_teacher_boxes.py --teacher sam3 --splits dev --limit-images 3 --out-dir outputs/smoke
     python scripts/cache_teacher_boxes.py --teacher groundingdino --splits dev train val
 """
 
 import argparse
-import contextlib
 import json
 import sys
 import time
@@ -56,18 +55,20 @@ from tgsam.paths import TEACHER_BOXES, THIRD_PARTY, image_path  # noqa: E402
 class Sam3Teacher:
     """Native facebookresearch/sam3 image model (checkpoint facebook/sam3 / sam3.pt via HF).
 
-    precision: "bf16" runs set_image/set_text_prompt under torch.autocast(cuda, bfloat16) with TF32
-    matmuls, as in upstream's examples/sam3_image_predictor_example.ipynb. The only valid SAM 3
-    run so far (colab-sam3 dev) has bf16-quantised scores, so it ran that way. "fp32" = no autocast.
-    "auto" = bf16 if the GPU supports it natively (Ampere+, e.g. L40S), else fp32 (e.g. T4).
+    SAM 3 must run under torch.autocast(cuda, bfloat16): sam3/perflib/fused.py (the ViT MLP's
+    fused fc1+GELU) always casts its output to bf16, so without autocast the next fp32 Linear
+    fails on the first image ("mat1 and mat2 must have the same dtype ... BFloat16 and Float").
+    That is what produced the empty sam3_*.jsonl on colab-sam3's first run; upstream's own image
+    example also runs under bf16 autocast with TF32 matmuls, as done here.
     """
 
     name = "sam3"
 
-    def __init__(self, device, precision="auto", confidence_threshold=0.0):
-        device = torch.device(device)
-        if device.type != "cuda" or not torch.cuda.is_available():
-            raise RuntimeError(f"SAM 3 needs a CUDA GPU (it hard-codes .cuda() in places); got device={device}, "
+    def __init__(self, device, confidence_threshold=0.0):
+        if str(device) != "cuda" or not torch.cuda.is_available():
+            # The builder only moves the model to the GPU when device == "cuda" exactly, and
+            # several sam3 modules allocate on "cuda" directly. Use CUDA_VISIBLE_DEVICES to pick a GPU.
+            raise RuntimeError(f"SAM 3 needs --device cuda (exactly) and a CUDA GPU; got device={device}, "
                                f"torch.cuda.is_available()={torch.cuda.is_available()}")
         repo = THIRD_PARTY / "sam3"
         if repo.exists() and str(repo) not in sys.path:
@@ -75,30 +76,19 @@ class Sam3Teacher:
         from sam3.model.sam3_image_processor import Sam3Processor
         from sam3.model_builder import build_sam3_image_model
 
-        if precision == "auto":
-            precision = "bf16" if torch.cuda.is_bf16_supported(including_emulation=False) else "fp32"
-        if precision == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
-            raise RuntimeError(f"--sam3-precision bf16 requested but {torch.cuda.get_device_name(device)} has no native bf16")
-        self.precision = precision
-        if precision == "bf16":
-            torch.backends.cuda.matmul.allow_tf32 = True
-            torch.backends.cudnn.allow_tf32 = True
-        # sam3's builder only moves the model when device == "cuda" exactly (not "cuda:0"), and
-        # several of its modules allocate on the current CUDA device, so pin that device and move
-        # the model ourselves.
-        torch.cuda.set_device(device)
-        self.device = f"cuda:{torch.cuda.current_device()}"
-        model = build_sam3_image_model(device="cuda").to(self.device).eval()
+        self.precision = "bf16-autocast"
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        self.device = "cuda"
+        model = build_sam3_image_model(device=self.device)
         # threshold 0: keep every candidate; we pick the top one and threshold later on dev
         self.proc = Sam3Processor(model, device=self.device, confidence_threshold=confidence_threshold)
         self.state = None
-        print(f"sam3: {torch.cuda.get_device_name(device)}, precision={precision}, "
+        print(f"sam3: {torch.cuda.get_device_name()}, precision={self.precision}, "
               f"confidence_threshold={confidence_threshold}, torch {torch.__version__}", flush=True)
 
     def _ctx(self):
-        if self.precision == "bf16":
-            return torch.autocast(device_type="cuda", dtype=torch.bfloat16)
-        return contextlib.nullcontext()
+        return torch.autocast(device_type="cuda", dtype=torch.bfloat16)
 
     def set_image(self, img: Image.Image):
         with self._ctx():
@@ -216,7 +206,6 @@ def main():
     ap.add_argument("--limit-images", type=int, default=None, help="debug: first N images per split")
     ap.add_argument("--out-dir", type=Path, default=TEACHER_BOXES,
                     help="where {teacher}_{split}.jsonl go (default data/teacher_boxes; smoke tests use outputs/)")
-    ap.add_argument("--sam3-precision", default="auto", choices=["auto", "bf16", "fp32"])
     args = ap.parse_args()
 
     # Fail before loading a 3.5 GB model if any input is missing.
@@ -227,8 +216,7 @@ def main():
             sys.exit(f"ERROR: {len(missing)} {split} images missing (e.g. {missing[:2]}); run scripts/download_images.py")
 
     device = torch.device(args.device) if args.device else default_device()
-    kw = {"precision": args.sam3_precision} if args.teacher == "sam3" else {}
-    teacher = TEACHERS[args.teacher](device, **kw)
+    teacher = TEACHERS[args.teacher](device)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     failures = []

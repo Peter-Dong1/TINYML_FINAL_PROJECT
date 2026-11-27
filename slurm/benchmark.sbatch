@@ -15,5 +15,5 @@ TAG="${TAG:-l40s}"
 RUN="${RUN:-sam3}"
 SYSTEMS="${SYSTEMS:-ours groundingdino sam3}"
 step python scripts/benchmark.py --systems $SYSTEMS --device cuda --run "$RUN" --tag "$TAG" \
-     --sam3-precision "${SAM3_PRECISION:-bf16}" --sam3-conf "${SAM3_CONF:-0.0}"
+     --sam3-conf "${SAM3_CONF:-0.0}"
 echo; echo "== BENCHMARK DONE $(date -Is)"

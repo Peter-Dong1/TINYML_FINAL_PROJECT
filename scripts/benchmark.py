@@ -85,7 +85,6 @@ def main():
     ap.add_argument("--run", default="human", help="head run to load for 'ours'")
     ap.add_argument("--n", type=int, default=50)
     ap.add_argument("--tag", default=None, help="output suffix, e.g. l40s -> results/benchmark_cuda_l40s.json")
-    ap.add_argument("--sam3-precision", default="auto", choices=["auto", "bf16", "fp32"])
     ap.add_argument("--sam3-conf", type=float, default=0.0,
                     help="SAM 3 confidence threshold; 0.0 = teacher setting (upsamples every candidate mask), "
                          "0.5 = SAM 3's default deployment setting")
@@ -152,7 +151,7 @@ def main():
 
     if "sam3" in args.systems:
         from cache_teacher_boxes import Sam3Teacher
-        s3 = Sam3Teacher(d, precision=args.sam3_precision, confidence_threshold=args.sam3_conf)
+        s3 = Sam3Teacher(d, confidence_threshold=args.sam3_conf)
         pil = {k: Image.fromarray(v) for k, v in imgs.items()}
 
         def sam3(p):
