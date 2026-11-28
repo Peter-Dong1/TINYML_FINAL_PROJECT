@@ -211,6 +211,34 @@ the human-supervised heads:
 Human boxes already give 0.77 on small objects, so the frozen decoder segments small objects
 well; the gap comes from **finding** the object (localization), most of all for small ones.
 
+**Mask loss through the frozen decoder** (`--w-mask 1`). The predicted box is passed through
+the frozen EfficientViT-SAM prompt encoder and mask decoder (differentiable; weights frozen), and
+the resulting mask gets a BCE + Dice loss on top of the usual box loss. The target is either the
+human COCO mask (`gt`) or the decoder's own mask from the label box (`decoded`). `decoded` needs
+no mask labels, so it works with teacher boxes alone. Val, 793 positives, same seed and settings
+as the box-only heads:
+
+| head | e2e mIoU | small | medium+large | cond. mIoU | box mIoU | presence P / R |
+|---|---|---|---|---|---|---|
+| human boxes, box loss only | 0.243 | 0.127 | 0.303 | 0.260 | 0.312 | 0.63 / 0.82 |
+| human boxes + mask loss (COCO masks) | 0.258 | 0.114 | 0.331 | 0.266 | 0.318 | 0.59 / 0.87 |
+| human boxes + mask loss (decoded masks) | 0.256 | 0.144 | 0.313 | 0.264 | 0.303 | 0.60 / 0.85 |
+| Grounding DINO boxes, box loss only ¹ | 0.252 | 0.119 | 0.319 | 0.275 | 0.318 | 0.63 / 0.75 |
+| Grounding DINO boxes + mask loss (decoded) | 0.268 | 0.111 | 0.348 | 0.291 | 0.330 | 0.63 / 0.75 |
+
+¹ trained on a Colab T4; the mask-loss heads were trained on an M3 Pro (MPS).
+
+- All three mask-loss heads improve e2e mIoU by +0.013 to +0.016. The best is the Grounding DINO
+  head with decoded targets (0.268), which uses no human labels at all.
+- **Not significant on its own.** Paired bootstrap over the 793 val positives, human head:
+  +0.014 e2e with 95 % CI [−0.006, +0.035] (COCO masks), +0.013 [−0.007, +0.033] (decoded).
+  Most of the e2e gain comes from higher presence recall; conditional mIoU moves by only
+  +0.003 to +0.016. Treat it as a consistent but small effect from single-seed runs.
+- **Decoded targets match human masks:** decoded − COCO = −0.002 e2e, CI [−0.022, +0.018]. So the
+  mask loss needs only boxes, and teacher supervision stays label-free.
+- The mask loss does not fix localization: box mIoU stays about 0.30–0.33, and small objects do
+  not improve consistently.
+
 **Teacher reliability** (Grounding DINO on dev, threshold 0.33 chosen by presence F1): top-1 box
 IoU vs human 0.71 (small 0.52, medium+large 0.78); positives skipped as not confident 13 %
 (small 21 %, medium+large 10 %); presence precision 0.73, recall 0.87.

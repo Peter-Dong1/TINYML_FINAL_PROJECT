@@ -1,0 +1,60 @@
+{
+  "name": "human_maskdec",
+  "supervision": "human",
+  "retain_from": null,
+  "teacher_thr": null,
+  "n_train_pairs": 6340,
+  "n_train_positives": 3170,
+  "dropped_train_positives": {
+    "small": 0,
+    "medium": 0,
+    "large": 0
+  },
+  "dropped_dev_positives": {
+    "small": 0,
+    "medium": 0,
+    "large": 0
+  },
+  "head_params": 527366,
+  "best_epoch": 22,
+  "best": {
+    "epoch": 22,
+    "l1": 0.1465,
+    "giou": 0.5636,
+    "pres": 0.4814,
+    "attn": 0.3014,
+    "mask": 0.5356,
+    "dev_loss": 8.093,
+    "dev_box_iou": 0.3104,
+    "dev_presence_acc@0.5": 0.6951,
+    "elapsed_s": 6478.5,
+    "dev_mask_iou": 0.2914,
+    "dev_select_score": 0.4933
+  },
+  "dev_presence_threshold": 0.27999999999999997,
+  "dev_presence_f1": 0.7167,
+  "train_time_s": 14432.2,
+  "device": "mps",
+  "args": {
+    "supervision": "human",
+    "retain_from": null,
+    "teacher_thr": "auto",
+    "name": "human_maskdec",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "w_mask": 1.0,
+    "mask_target": "decoded",
+    "no_center_text": false,
+    "seed": 0,
+    "limit_images": null
+  }
+}
