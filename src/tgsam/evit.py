@@ -88,6 +88,30 @@ class FrozenEfficientViTSam:
         k = int(np.argmax(ious))
         return masks[k], float(ious[k])
 
+    def decode_logits(self, feats: torch.Tensor, boxes_norm: torch.Tensor) -> torch.Tensor:
+        """Differentiable batched box -> mask, one box per image (gradients reach the box).
+
+        feats (B,256,64,64) image embeddings; boxes_norm (B,4) xyxy normalised by the image's long
+        side (the grounding head's output frame). Returns low-res mask logits (B,256,256) covering
+        the padded square encoder input, i.e. the same frame as boxes_norm. Same computation as
+        predict(multimask_output=False), but SAM's MaskDecoder.predict_masks repeats each image
+        once per prompt (B*B outputs for a batch), so the decoder is unrolled here.
+        """
+        pe, md = self.model.prompt_encoder, self.model.mask_decoder
+        boxes = boxes_norm * pe.input_image_size[0]                 # 1024-px prompt frame
+        sparse, dense = pe(points=None, boxes=boxes, masks=None)
+        B = feats.shape[0]
+        tokens = torch.cat([md.iou_token.weight, md.mask_tokens.weight], 0)[None].expand(B, -1, -1)
+        tokens = torch.cat([tokens, sparse], 1)
+        src = feats + dense
+        pos = pe.get_dense_pe().expand(B, -1, -1, -1)
+        b, c, h, w = src.shape
+        hs, src = md.transformer(src, pos, tokens)
+        up = md.output_upscaling(src.transpose(1, 2).reshape(b, c, h, w))
+        hyper = md.output_hypernetworks_mlps[0](hs[:, 1, :])          # mask token 0 = single-mask output
+        _, c2, h2, w2 = up.shape
+        return (hyper[:, None, :] @ up.reshape(b, c2, h2 * w2)).reshape(b, h2, w2)
+
     def num_params(self) -> dict:
         count = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731
         return {
