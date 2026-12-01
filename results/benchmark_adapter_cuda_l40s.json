@@ -1,0 +1,92 @@
+{
+  "device": "cuda",
+  "gpu": "NVIDIA L40S",
+  "machine": "x86_64",
+  "torch": "2.10.0+cu128",
+  "n_queries": 100,
+  "n_images_5prompt": 97,
+  "batch": 1,
+  "protocol": "scripts/benchmark_ft.py: first N val positives, 5 warm-up, cuda-synced wall time per query, median/p90; peak_mem_gb = max_memory_allocated incl. resident weights (EViT-SAM L0 + adapter + SAM 3 detector modules; SAM 3 trunk and text encoder freed)",
+  "run": "main",
+  "params": {
+    "efficientvit_sam_l0_total": 34792784,
+    "efficientvit_sam_l0_encoder": 30728224,
+    "efficientvit_sam_l0_prompt_enc_mask_dec": 4064560,
+    "adapter": 4657920,
+    "sam3_detector_head_used": 30446389,
+    "sam3_detector_head_breakdown": {
+      "geometry_encoder": 8215808,
+      "fusion_encoder": 9472512,
+      "detr_decoder": 11575093,
+      "dot_prod_scoring": 1182976
+    },
+    "sam3_text_encoder_offline": 353724672,
+    "total_on_device": 69897093
+  },
+  "variants": {
+    "fp32": {
+      "tf32": false,
+      "adapter_and_head_bf16_autocast": false,
+      "median_ms": 48.28,
+      "p90_ms": 48.88,
+      "peak_mem_gb": 0.682,
+      "breakdown_median_ms": {
+        "evit_encoder": 7.87,
+        "adapter": 7.08,
+        "sam3_head_incl_top_box": 31.2,
+        "prompt_enc+mask_decoder": 1.97
+      },
+      "five_prompts_per_image": {
+        "per_image_median_ms": 159.6,
+        "per_image_p90_ms": 160.25,
+        "per_query_median_ms": 31.92,
+        "peak_mem_gb": 1.206
+      }
+    },
+    "tf32": {
+      "tf32": true,
+      "adapter_and_head_bf16_autocast": false,
+      "median_ms": 41.6,
+      "p90_ms": 41.83,
+      "peak_mem_gb": 0.691,
+      "breakdown_median_ms": {
+        "evit_encoder": 5.98,
+        "adapter": 5.67,
+        "sam3_head_incl_top_box": 27.76,
+        "prompt_enc+mask_decoder": 2.07
+      },
+      "five_prompts_per_image": {
+        "per_image_median_ms": 147.75,
+        "per_image_p90_ms": 148.41,
+        "per_query_median_ms": 29.55,
+        "peak_mem_gb": 1.206
+      }
+    },
+    "bf16_autocast": {
+      "tf32": true,
+      "adapter_and_head_bf16_autocast": true,
+      "median_ms": 28.0,
+      "p90_ms": 28.69,
+      "peak_mem_gb": 0.637,
+      "breakdown_median_ms": {
+        "evit_encoder": 6.0,
+        "adapter": 2.19,
+        "sam3_head_incl_top_box": 17.24,
+        "prompt_enc+mask_decoder": 2.08
+      },
+      "five_prompts_per_image": {
+        "per_image_median_ms": 56.12,
+        "per_image_p90_ms": 56.39,
+        "per_query_median_ms": 11.22,
+        "peak_mem_gb": 0.913
+      }
+    }
+  },
+  "reference_l40s": {
+    "run_A_ft_decoder_ms": 11.73,
+    "old_head_ms": 9.09,
+    "sam3_ms": 75.7,
+    "gdino_evitsam_ms": 58.2,
+    "source": "results/benchmark_ft_cuda_l40s.json + final_ref"
+  }
+}
