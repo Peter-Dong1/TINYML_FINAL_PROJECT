@@ -1,0 +1,56 @@
+{
+  "split": "val",
+  "model": "efficientvit-sam-l0",
+  "device": "cuda",
+  "prompt": "human (COCO) box",
+  "n": 793,
+  "mIoU": 0.7905,
+  "mIoU_small": 0.7684,
+  "mIoU_medium_large": 0.8017,
+  "by_size": {
+    "large": {
+      "n": 191,
+      "mIoU": 0.7417
+    },
+    "medium": {
+      "n": 335,
+      "mIoU": 0.8359
+    },
+    "small": {
+      "n": 267,
+      "mIoU": 0.7684
+    }
+  },
+  "by_category": {
+    "bottle": {
+      "n": 177,
+      "mIoU": 0.8604
+    },
+    "bowl": {
+      "n": 178,
+      "mIoU": 0.7247
+    },
+    "cup": {
+      "n": 215,
+      "mIoU": 0.8755
+    },
+    "fork": {
+      "n": 118,
+      "mIoU": 0.6819
+    },
+    "spoon": {
+      "n": 105,
+      "mIoU": 0.7319
+    }
+  },
+  "latency_ms_median": {
+    "image_encoder": 6.3,
+    "prompt+mask_decoder": 2.27
+  },
+  "params": {
+    "image_encoder": 30728224,
+    "prompt_encoder": 6220,
+    "mask_decoder": 4058340,
+    "total": 34792784
+  }
+}
