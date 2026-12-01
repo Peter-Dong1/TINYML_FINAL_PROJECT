@@ -1,0 +1,56 @@
+{
+  "name": "human_matched_gdino_s2",
+  "supervision": "human",
+  "retain_from": "groundingdino",
+  "teacher_thr": 0.33,
+  "n_train_pairs": 5858,
+  "n_train_positives": 2688,
+  "dropped_train_positives": {
+    "small": 295,
+    "medium": 140,
+    "large": 47
+  },
+  "dropped_dev_positives": {
+    "small": 29,
+    "medium": 23,
+    "large": 9
+  },
+  "head_params": 527366,
+  "best_epoch": 30,
+  "best": {
+    "epoch": 30,
+    "l1": 0.0682,
+    "giou": 0.3257,
+    "pres": 0.1442,
+    "attn": 0.014,
+    "dev_loss": 7.9204,
+    "dev_box_iou": 0.3528,
+    "dev_presence_acc@0.5": 0.7035,
+    "elapsed_s": 117.6,
+    "dev_select_score": 0.5282
+  },
+  "dev_presence_threshold": 0.05,
+  "dev_presence_f1": 0.7116,
+  "train_time_s": 156.9,
+  "device": "cuda",
+  "args": {
+    "supervision": "human",
+    "retain_from": "groundingdino",
+    "teacher_thr": "auto",
+    "name": "human_matched_gdino_s2",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "no_center_text": false,
+    "seed": 2,
+    "limit_images": null
+  }
+}

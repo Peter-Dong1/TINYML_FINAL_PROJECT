@@ -1,0 +1,56 @@
+{
+  "name": "groundingdino_s1",
+  "supervision": "groundingdino",
+  "retain_from": null,
+  "teacher_thr": 0.33,
+  "n_train_pairs": 5858,
+  "n_train_positives": 2688,
+  "dropped_train_positives": {
+    "small": 295,
+    "medium": 140,
+    "large": 47
+  },
+  "dropped_dev_positives": {
+    "small": 29,
+    "medium": 23,
+    "large": 9
+  },
+  "head_params": 527366,
+  "best_epoch": 27,
+  "best": {
+    "epoch": 27,
+    "l1": 0.0749,
+    "giou": 0.3378,
+    "pres": 0.2228,
+    "attn": 0.0299,
+    "dev_loss": 7.1124,
+    "dev_box_iou": 0.3558,
+    "dev_presence_acc@0.5": 0.7024,
+    "elapsed_s": 106.0,
+    "dev_select_score": 0.5291
+  },
+  "dev_presence_threshold": 0.06,
+  "dev_presence_f1": 0.6939,
+  "train_time_s": 156.9,
+  "device": "cuda",
+  "args": {
+    "supervision": "groundingdino",
+    "retain_from": null,
+    "teacher_thr": "auto",
+    "name": "groundingdino_s1",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "no_center_text": false,
+    "seed": 1,
+    "limit_images": null
+  }
+}
