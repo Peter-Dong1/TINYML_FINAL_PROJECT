@@ -1,0 +1,489 @@
+"""Train the fine-tuned student (src/tgsam/ft.py, FINETUNE.md): GroundingDecoder on top of the
+EfficientViT-SAM L0 image encoder, optionally fine-tuning the encoder with a feature-preservation loss
+against a frozen copy of itself, and optionally a mask loss through the frozen prompt encoder + decoder.
+
+Training data (--labels sam3 is label-free in the box sense: every box is a SAM 3 box):
+  * curated train pairs (data/pairs/train.jsonl, 2,000 images): positives with the cached SAM 3 teacher
+    box, kept if the teacher score >= the dev-chosen threshold (results/teacher_sam3_dev.json, 0.44),
+    exactly the pairs the `final` "head on SAM 3 boxes" saw; all negative pairs. Presence target 1/0.
+    Other categories of these images use the SAM 3 pool labels below.
+  * SAM 3 pool labels (data/distill/sam3_pool.jsonl, 20K COCO train2017 images): per image x category,
+    single-instance positives (top score >= --pos-thr and 2nd instance < --second-max; soft presence
+    target = SAM 3 score, box = top instance) and confident negatives (score < --neg-max).
+  --labels coco: same images, human COCO boxes (curated positives all kept, pool = coco_pool with
+    exactly one instance) -- run D, the "distillation vs human labels" control.
+Each epoch: every image with a usable positive (<= --max-pos queries each, plus as many negatives from
+the same image, i.e. negatives where another tabletop category is present), plus --neg-img-frac x as
+many negative-only images (weighted 3:1 towards images where some tabletop category scores >= 0.5).
+Augmentation: hflip, scale jitter (long side 512 * U[--min-scale, 1], padded), colour jitter.
+
+Losses: decoder (per layer, best-query matching: L1 + GIoU + focal on query scores), presence BCE on the
+max query logit, proposal focal + box losses; --w-feat MSE(F_ft, F_frozen) when the encoder trains;
+--w-mask BCE+Dice between decode(F_ft, predicted box) and (decode(F_frozen, label box) > 0).
+
+Model selection: SAM 3-labelled dev (300 images x 5 categories, single-instance positives + confident
+negatives; label-free): mean(box mIoU, best presence F1). Human dev pairs are logged for reference
+(box mIoU, e2e/cond mask mIoU at the SAM 3-dev threshold, and GT-box -> fine-tuned features -> frozen
+decoder mIoU, the "segmentation preserved" check).
+
+Outputs: outputs/runs_ft/<name>/{best.pt,last.pt,log.jsonl,done.json}, results/train_ft_<name>.json.
+Resumable: reruns continue from last.pt; --max-hours stops cleanly (exit 0, no done.json) for chaining.
+
+Usage:
+    python scripts/train_ft.py --name A --freeze-encoder --epochs 40
+    python scripts/train_ft.py --name B --epochs 40 --w-feat 1.0
+    python scripts/train_ft.py --name C --epochs 40 --w-feat 1.0 --w-mask 1.0
+    python scripts/train_ft.py --name D --labels coco --epochs 40 --w-feat 1.0
+"""
+
+import argparse
+import copy
+import json
+import math
+import random
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+import tgsam  # noqa: E402,F401
+
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
+from PIL import Image  # noqa: E402
+from torch.utils.data import DataLoader, Dataset  # noqa: E402
+from torchvision.transforms import ColorJitter  # noqa: E402
+
+from tgsam.data import box_iou, gt_mask, load_image, load_pairs, load_teacher_boxes, mask_iou  # noqa: E402
+from tgsam.distill import CATS, Labels  # noqa: E402
+from tgsam.evit import FrozenEfficientViTSam  # noqa: E402
+from tgsam.features import load_text_embeddings  # noqa: E402
+from tgsam.ft import (FTSystem, GroundingDecoder, count_params, decode_logits, decoder_losses,  # noqa: E402
+                      encode_parts, mask_loss, preprocess, set_bn_eval)
+from tgsam.paths import OUTPUTS, image_path  # noqa: E402
+
+RESULTS = ROOT / "results"
+RUNS = OUTPUTS / "runs_ft"
+
+
+# ---------------------------------------------------------------- data
+
+def clamp_box(b, L):
+    b = [min(max(v / L, 0.0), 1.0) for v in b[:4]]
+    return b if b[2] > b[0] and b[3] > b[1] else None
+
+
+def build_train(args):
+    """List of image records {file_name, coco_split, width, height, image_id, pos: [q], neg: [q], ctx}."""
+    pool = Labels(args.labels, "pool")
+    imgs = {}
+    for im, rec in zip(pool.images, pool.recs):
+        L = max(im["width"], im["height"])
+        pos, neg = {}, {}
+        for c in CATS:
+            r = rec["cats"][c]
+            s, inst = r["score"], r["inst"]
+            if args.labels == "sam3":
+                s2 = inst[1][4] if len(inst) > 1 else 0.0
+                single = s >= args.pos_thr and s2 < args.second_max and len(inst) > 0
+            else:
+                single = len(inst) == 1
+            if single:
+                b = clamp_box(inst[0], L)
+                if b is not None:
+                    pos[c] = {"cat": c, "box": b, "pres": float(min(1.0, s)) if args.labels == "sam3" else 1.0}
+            elif s < args.neg_max:
+                neg[c] = {"cat": c, "box": None, "pres": 0.0}
+        ctx = any(rec["cats"][c]["score"] >= 0.5 for c in CATS)
+        imgs[im["image_id"]] = {**{k: im[k] for k in ("image_id", "file_name", "coco_split", "width", "height")},
+                                "pos": pos, "neg": neg, "ctx": ctx, "rank": im["rank"]}
+    # curated train pairs override the pool labels of their (image, category)
+    teacher = load_teacher_boxes("sam3", "train") if args.labels == "sam3" else None
+    thr = json.loads((RESULTS / "teacher_sam3_dev.json").read_text())["chosen_threshold"]
+    n_drop = 0
+    for p in load_pairs("train"):
+        r = imgs[p["image_id"]]
+        c = p["category"]
+        r["pos"].pop(c, None); r["neg"].pop(c, None)
+        L = max(p["width"], p["height"])
+        if p["label"] == 0:
+            r["neg"][c] = {"cat": c, "box": None, "pres": 0.0}
+            continue
+        if teacher is not None:
+            t = teacher[p["pair_id"]]
+            if t["box_xyxy"] is None or (t["score"] or 0) < thr:
+                n_drop += 1
+                continue
+            b = clamp_box(t["box_xyxy"], L)
+        else:
+            b = clamp_box(p["bbox_xyxy"], L)
+        if b is not None:
+            r["pos"][c] = {"cat": c, "box": b, "pres": 1.0}
+    out = list(imgs.values())
+    for r in out:
+        r["pos"], r["neg"] = list(r["pos"].values()), list(r["neg"].values())
+    stats = {"images": len(out), "pos_images": sum(1 for r in out if r["pos"]),
+             "positives": sum(len(r["pos"]) for r in out), "negatives": sum(len(r["neg"]) for r in out),
+             "curated_teacher_dropped": n_drop, "teacher_thr": thr}
+    return out, stats
+
+
+def epoch_items(train, args, rng):
+    items = []
+    pos_imgs = [r for r in train if r["pos"]]
+    for r in pos_imgs:
+        ps = rng.sample(r["pos"], min(len(r["pos"]), args.max_pos))
+        ns = rng.sample(r["neg"], min(len(r["neg"]), len(ps)))
+        items.append((r, ps + ns))
+    neg_only = [r for r in train if not r["pos"] and r["neg"]]
+    n = min(len(neg_only), int(args.neg_img_frac * len(pos_imgs)))
+    if n:
+        w = np.array([3.0 if r["ctx"] else 1.0 for r in neg_only])
+        idx = np.random.default_rng(rng.randrange(1 << 30)).choice(len(neg_only), n, replace=False, p=w / w.sum())
+        for i in idx:
+            r = neg_only[i]
+            items.append((r, rng.sample(r["neg"], min(len(r["neg"]), args.max_pos))))
+    rng.shuffle(items)
+    return items
+
+
+class TrainSet(Dataset):
+    def __init__(self, items, args, seed):
+        self.items, self.args, self.seed = items, args, seed
+        self.jitter = ColorJitter(0.3, 0.3, 0.3, 0.02)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        r, qs = self.items[i]
+        rng = random.Random(self.seed * 1000003 + i)
+        img = Image.open(image_path(r["file_name"], r["coco_split"])).convert("RGB")
+        a = self.args
+        if a.aug:
+            if rng.random() < 0.8:
+                torch.manual_seed(rng.randrange(1 << 30))
+                img = self.jitter(img)
+            flip = rng.random() < 0.5
+            s = rng.uniform(a.min_scale, 1.0) if rng.random() < 0.5 else 1.0
+        else:
+            flip, s = False, 1.0
+        if flip:
+            img = img.transpose(Image.FLIP_LEFT_RIGHT)
+        x, rh, rw = preprocess(img, long_side=int(round(512 * s)))
+        s_eff = max(rh, rw) / 512                      # boxes are normalised by the long side
+        wn = rw / 512
+        boxes, pres, pos, cats = [], [], [], []
+        for q in qs:
+            b = q["box"]
+            if b is not None:
+                b = [v * s_eff for v in b]
+                if flip:
+                    b = [wn - b[2], b[1], wn - b[0], b[3]]
+            boxes.append(b if b is not None else [0.0] * 4)
+            pos.append(b is not None); pres.append(q["pres"]); cats.append(CATS.index(q["cat"]))
+        return x, torch.tensor([rh, rw], dtype=torch.float32), torch.tensor(boxes), torch.tensor(pres), \
+            torch.tensor(pos), torch.tensor(cats)
+
+
+def collate(batch):
+    xs = torch.stack([b[0] for b in batch])
+    idx = torch.cat([torch.full((len(b[2]),), i, dtype=torch.long) for i, b in enumerate(batch)])
+    hw = torch.stack([b[1] for b in batch])[idx]
+    return xs, idx, hw, torch.cat([b[2] for b in batch]), torch.cat([b[3] for b in batch]), \
+        torch.cat([b[4] for b in batch]), torch.cat([b[5] for b in batch])
+
+
+# ---------------------------------------------------------------- dev evaluation
+
+def dev_sets(args):
+    """SAM 3 (or coco) dev labels as {image_id: {cat: (box_px|None, is_pos)}} and human dev pairs."""
+    lab = Labels(args.labels, "dev")
+    sel = {}
+    for im, rec in zip(lab.images, lab.recs):
+        d = {}
+        for c in CATS:
+            r = rec["cats"][c]
+            s, inst = r["score"], r["inst"]
+            s2 = inst[1][4] if len(inst) > 1 else 0.0
+            single = (s >= args.pos_thr and s2 < args.second_max and len(inst) > 0) if args.labels == "sam3" \
+                else len(inst) == 1
+            if single:
+                d[c] = (inst[0][:4], True)
+            elif s < args.neg_max:
+                d[c] = (None, False)
+        sel[im["image_id"]] = (im, d)
+    human = defaultdict(list)
+    for p in load_pairs("dev"):
+        human[p["image_id"]].append(p)
+    return sel, human
+
+
+def best_f1(probs, labels):
+    best = (0.5, 0.0)
+    for t in np.round(np.arange(0.01, 1.0, 0.01), 2):
+        pred = probs >= t
+        tp = (pred & (labels == 1)).sum(); fp = (pred & (labels == 0)).sum(); fn = (~pred & (labels == 1)).sum()
+        f1 = 2 * tp / max(1, 2 * tp + fp + fn)
+        if f1 > best[1]:
+            best = (float(t), float(f1))
+    return best
+
+
+@torch.no_grad()
+def evaluate_dev(system, sel, human, gt_cache, full=True):
+    sam = system.sam
+    s_iou, s_prob, s_y = [], [], []
+    h_rows = []
+    for iid, (im, d) in sel.items():
+        img = load_image(im)
+        H, W = im["height"], im["width"]
+        f, s1 = system.encode(img)
+        boxes, probs = system.query(f, s1, H, W, CATS)
+        for k, c in enumerate(CATS):
+            if c in d:
+                b, is_pos = d[c]
+                s_prob.append(probs[k]); s_y.append(int(is_pos))
+                if is_pos:
+                    s_iou.append(box_iou(boxes[k], b))
+        for p in human.get(iid, []):
+            k = CATS.index(p["category"])
+            row = {"label": p["label"], "prob": probs[k], "size": p.get("size")}
+            if p["label"] == 1 and full:
+                gt = gt_cache.setdefault(p["pair_id"], gt_mask(p))
+                row["box_iou"] = box_iou(boxes[k], p["bbox_xyxy"])
+                row["cond"] = mask_iou(sam.decode_box(boxes[k])[0], gt)
+                row["gtbox"] = mask_iou(sam.decode_box(p["bbox_xyxy"])[0], gt)
+            h_rows.append(row)
+    s_prob, s_y = np.array(s_prob), np.array(s_y)
+    thr, f1 = best_f1(s_prob, s_y)
+    out = {"dev_box_iou": round(float(np.mean(s_iou)), 4), "dev_f1": round(f1, 4), "dev_thr": thr,
+           "dev_n_pos": int(s_y.sum()), "dev_n": int(len(s_y))}
+    hp = np.array([r["prob"] for r in h_rows]); hy = np.array([r["label"] for r in h_rows])
+    pred = hp >= thr
+    tp = (pred & (hy == 1)).sum(); fp = (pred & (hy == 0)).sum(); fn = (~pred & (hy == 1)).sum()
+    out["hdev_f1_at_thr"] = round(float(2 * tp / max(1, 2 * tp + fp + fn)), 4)
+    if full:
+        pos = [r for r in h_rows if r["label"] == 1]
+        out["hdev_box_iou"] = round(float(np.mean([r["box_iou"] for r in pos])), 4)
+        out["hdev_cond_miou"] = round(float(np.mean([r["cond"] for r in pos])), 4)
+        out["hdev_e2e_miou"] = round(float(np.mean([r["cond"] if r["prob"] >= thr else 0.0 for r in pos])), 4)
+        small = [r for r in pos if r["size"] == "small"]
+        out["hdev_e2e_small"] = round(float(np.mean([r["cond"] if r["prob"] >= thr else 0.0 for r in small])), 4)
+        out["hdev_gtbox_seg_miou"] = round(float(np.mean([r["gtbox"] for r in pos])), 4)
+    return out
+
+
+# ---------------------------------------------------------------- training
+
+def lr_lambda_factory(total, warmup, freeze=0):
+    def f(step):
+        s = step - freeze
+        if s < 0:
+            return 0.0
+        if s < warmup:
+            return (s + 1) / warmup
+        prog = (s - warmup) / max(1, total - freeze - warmup)
+        return 0.5 * (1 + math.cos(math.pi * min(1.0, prog))) * 0.99 + 0.01
+    return f
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--labels", default="sam3", choices=["sam3", "coco"])
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--max-steps", type=int, default=0, help="stop after this many steps (smoke tests)")
+    ap.add_argument("--max-hours", type=float, default=0, help="save last.pt and exit 0 after this long")
+    ap.add_argument("--bs", type=int, default=16, help="images per batch")
+    ap.add_argument("--max-pos", type=int, default=2, help="positive queries per image per epoch")
+    ap.add_argument("--neg-img-frac", type=float, default=0.3)
+    ap.add_argument("--pos-thr", type=float, default=0.5)
+    ap.add_argument("--second-max", type=float, default=0.3)
+    ap.add_argument("--neg-max", type=float, default=0.1)
+    ap.add_argument("--no-aug", dest="aug", action="store_false")
+    ap.add_argument("--min-scale", type=float, default=0.7)
+    ap.add_argument("--freeze-encoder", action="store_true", help="run A: frozen encoder")
+    ap.add_argument("--lr", type=float, default=2e-4, help="decoder LR")
+    ap.add_argument("--enc-lr", type=float, default=2e-5)
+    ap.add_argument("--enc-freeze-epochs", type=float, default=1.0, help="decoder-only warm start")
+    ap.add_argument("--wd", type=float, default=1e-4)
+    ap.add_argument("--warmup", type=int, default=300)
+    ap.add_argument("--d", type=int, default=256)
+    ap.add_argument("--queries", type=int, default=10)
+    ap.add_argument("--layers", type=int, default=3)
+    ap.add_argument("--no-hr", action="store_true", help="no stride-4 level")
+    ap.add_argument("--w-l1", type=float, default=5.0)
+    ap.add_argument("--w-giou", type=float, default=2.0)
+    ap.add_argument("--w-cls", type=float, default=2.0)
+    ap.add_argument("--w-pres", type=float, default=1.0)
+    ap.add_argument("--w-prop", type=float, default=1.0)
+    ap.add_argument("--w-feat", type=float, default=1.0, help="feature preservation MSE weight")
+    ap.add_argument("--w-mask", type=float, default=0.0, help="mask loss through the frozen decoder")
+    ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--eval-every", type=int, default=1, help="epochs between dev evals")
+    ap.add_argument("--dev-images", type=int, default=0, help="limit dev images (smoke tests)")
+    args = ap.parse_args()
+
+    run_dir = RUNS / args.name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if (run_dir / "done.json").exists():
+        print(f"{run_dir}/done.json exists: training finished, nothing to do"); return
+    t_job = time.time()
+    random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
+
+    train, stats = build_train(args)
+    print("== train data:", json.dumps(stats), flush=True)
+    sel, human = dev_sets(args)
+    if args.dev_images:
+        keep = list(sel)[: args.dev_images]
+        sel = {k: sel[k] for k in keep}
+    gt_cache = {}
+
+    sam = FrozenEfficientViTSam("l0")
+    dev = sam.device
+    enc = sam.model.image_encoder
+    train_enc = not args.freeze_encoder
+    teacher = None
+    if train_enc:
+        teacher = copy.deepcopy(enc).eval()
+        for p in enc.parameters():
+            p.requires_grad_(True)
+    dec = GroundingDecoder(d=args.d, n_queries=args.queries, n_layers=args.layers, use_hr=not args.no_hr).to(dev)
+    text_idx, text_emb = load_text_embeddings(center=True)
+    assert sorted(text_idx) == CATS
+    text_emb = text_emb.to(dev)
+    system = FTSystem(sam, dec, text_emb, text_idx)
+    print(f"== params: decoder {count_params(dec):,}, encoder {count_params(enc):,} "
+          f"({'trainable' if train_enc else 'frozen'}), total EViT-SAM {sam.num_params()['total']:,}", flush=True)
+
+    rng0 = random.Random(args.seed)
+    n_per_epoch = len(epoch_items(train, args, random.Random(0)))
+    steps_per_epoch = math.ceil(n_per_epoch / args.bs)
+    total = args.epochs * steps_per_epoch
+    groups = [{"params": dec.parameters(), "lr": args.lr}]
+    lambdas = [lr_lambda_factory(total, args.warmup)]
+    if train_enc:
+        freeze = int(args.enc_freeze_epochs * steps_per_epoch)
+        groups.append({"params": enc.parameters(), "lr": args.enc_lr})
+        lambdas.append(lr_lambda_factory(total, args.warmup, freeze))
+    opt = torch.optim.AdamW(groups, weight_decay=args.wd)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambdas)
+    w = {"l1": args.w_l1, "giou": args.w_giou, "cls": args.w_cls, "pres": args.w_pres, "prop": args.w_prop}
+
+    start_epoch, step, best = 0, 0, {"score": -1.0}
+    last = run_dir / "last.pt"
+    if last.exists():
+        ck = torch.load(last, map_location=dev, weights_only=False)
+        dec.load_state_dict(ck["decoder"])
+        if train_enc:
+            enc.load_state_dict(ck["encoder"])
+        opt.load_state_dict(ck["opt"]); sched.load_state_dict(ck["sched"])
+        start_epoch, step, best = ck["epoch"], ck["step"], ck["best"]
+        rng0.setstate(ck["rng"])
+        print(f"== resumed from {last}: epoch {start_epoch}, step {step}, best {best.get('score')}", flush=True)
+    print(f"== {n_per_epoch} images/epoch, {steps_per_epoch} steps/epoch, {args.epochs} epochs = {total} steps",
+          flush=True)
+
+    def save(path, epoch, extra=None):
+        torch.save({"decoder": dec.state_dict(), "encoder": enc.state_dict() if train_enc else None,
+                    "args": vars(args), "epoch": epoch, "step": step, **(extra or {})}, path)
+
+    log = open(run_dir / "log.jsonl", "a")
+    stopped = False
+    for ep in range(start_epoch, args.epochs):
+        items = epoch_items(train, args, rng0)
+        loader = DataLoader(TrainSet(items, args, seed=args.seed * 1000 + ep), batch_size=args.bs, shuffle=False,
+                            num_workers=args.workers, collate_fn=collate, drop_last=True, persistent_workers=False,
+                            pin_memory=True, prefetch_factor=4)
+        dec.train()
+        if train_enc:
+            enc.train(); set_bn_eval(enc)
+        sums, nb, t_ep, t_data = defaultdict(float), 0, time.time(), 0.0
+        t_last = time.time()
+        for xs, idx, hw, box, pres, pos, cat in loader:
+            t_data += time.time() - t_last
+            xs, idx, hw = xs.to(dev, non_blocking=True), idx.to(dev), hw.to(dev)
+            box, pres, pos, cat = box.to(dev), pres.to(dev), pos.to(dev), cat.to(dev)
+            enc_on = train_enc and opt.param_groups[1]["lr"] > 0
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                if enc_on:
+                    f, s1 = encode_parts(enc, xs)
+                    with torch.no_grad():
+                        f0, _ = encode_parts(teacher, xs)
+                else:
+                    with torch.no_grad():
+                        f, s1 = encode_parts(enc, xs)
+                    f0 = f
+                out = dec(f, s1, text_emb[cat], idx, hw)
+                loss, parts, matched = decoder_losses(out, box, pos, pres, w)
+                if enc_on and args.w_feat > 0:
+                    l_feat = F.mse_loss(f.float(), f0.float())
+                    loss = loss + args.w_feat * l_feat
+                    parts["feat"] = l_feat.item()
+                if args.w_mask > 0 and pos.any():
+                    pi = pos.nonzero().squeeze(1)
+                    pbox = out["boxes"][-1][pi, matched[pi]]
+                    with torch.no_grad():
+                        mt = (decode_logits(sam.model, f0[idx[pi]], box[pi]) > 0).float()
+                    ml = decode_logits(sam.model, f[idx[pi]], pbox)
+                    l_mask = mask_loss(ml.float(), mt)
+                    loss = loss + args.w_mask * l_mask
+                    parts["mask"] = l_mask.item()
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            gn = torch.nn.utils.clip_grad_norm_(list(dec.parameters()) + (list(enc.parameters()) if train_enc else []), 1.0)
+            opt.step(); sched.step(); step += 1; nb += 1
+            parts["loss"] = loss.item(); parts["gnorm"] = float(gn)
+            for k, v in parts.items():
+                sums[k] += v
+            if step % 50 == 0 or step <= 3:
+                el = time.time() - t_ep
+                print(json.dumps({"step": step, "epoch": ep + 1, **{k: round(v, 4) for k, v in parts.items()},
+                                  "lr_dec": opt.param_groups[0]["lr"],
+                                  "lr_enc": opt.param_groups[1]["lr"] if train_enc else 0,
+                                  "img_per_s": round(nb * args.bs / el, 1), "data_wait_frac": round(t_data / el, 3),
+                                  "mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}), flush=True)
+            if args.max_steps and step >= args.max_steps:
+                stopped = True
+                break
+            t_last = time.time()
+        rec = {"epoch": ep + 1, "step": step, **{k: round(v / max(1, nb), 4) for k, v in sums.items()},
+               "train_s": round(time.time() - t_ep, 1)}
+        do_eval = stopped or (ep + 1) % args.eval_every == 0 or ep + 1 == args.epochs
+        if do_eval:
+            t_ev = time.time()
+            dec.eval(); enc.eval()
+            d = evaluate_dev(system, sel, human, gt_cache)
+            score = (d["dev_box_iou"] + d["dev_f1"]) / 2
+            rec.update({**d, "dev_select_score": round(score, 4), "eval_s": round(time.time() - t_ev, 1)})
+            if score > best["score"]:
+                best = {"score": score, "epoch": ep + 1, "rec": rec}
+                save(run_dir / "best.pt", ep + 1, {"presence_threshold": d["dev_thr"], "dev": d})
+        rec["elapsed_job_s"] = round(time.time() - t_job, 1)
+        print("== EPOCH " + json.dumps(rec), flush=True)
+        log.write(json.dumps(rec) + "\n"); log.flush()
+        save(last, ep + 1, {"opt": opt.state_dict(), "sched": sched.state_dict(), "best": best,
+                            "rng": rng0.getstate()})
+        if stopped:
+            print("== --max-steps reached", flush=True); return
+        if args.max_hours and time.time() - t_job > args.max_hours * 3600 and ep + 1 < args.epochs:
+            print(f"== --max-hours {args.max_hours} reached after epoch {ep + 1}; resume to continue", flush=True)
+            return
+
+    summary = {"name": args.name, "labels": args.labels, "train_data": stats, "epochs": args.epochs,
+               "steps": step, "best_epoch": best["epoch"], "best": best["rec"],
+               "dev_presence_threshold": best["rec"]["dev_thr"], "decoder_params": count_params(dec),
+               "encoder_trained": train_enc, "args": vars(args)}
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / f"train_ft_{args.name}.json").write_text(json.dumps(summary, indent=2))
+    (run_dir / "done.json").write_text(json.dumps(summary, indent=2))
+    print("== DONE " + json.dumps({k: summary[k] for k in ("name", "best_epoch", "dev_presence_threshold")}), flush=True)
+
+
+if __name__ == "__main__":
+    main()
