@@ -48,7 +48,7 @@ def main():
     ap.add_argument("--splits", nargs="*", default=["train", "dev", "val"])
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--distill-pool", type=int, default=0, help="also fetch the first N pool images")
-    ap.add_argument("--distill-set", default="pool", help="image list for --distill-pool (pool or poolx)")
+    ap.add_argument("--distill-set", default="pool", help="image list for --distill-pool (pool, poolx or pooly)")
     args = ap.parse_args()
 
     todo = set()
