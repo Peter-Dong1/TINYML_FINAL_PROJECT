@@ -312,7 +312,20 @@ def main():
     ap.add_argument("--enc-lr", type=float, default=2e-5)
     ap.add_argument("--enc-freeze-epochs", type=float, default=1.0, help="decoder-only warm start")
     ap.add_argument("--wd", type=float, default=1e-4)
-    ap.add_argument("--warmup", type=int, default=300)
+    ap.add_argument("--warmup", type=int, default=300, help="decoder LR warmup steps")
+    ap.add_argument("--enc-warmup", type=int, default=-1,
+                    help="encoder LR linear warmup steps after unfreezing (default: --warmup)")
+    ap.add_argument("--enc-train-stages", type=int, default=-1,
+                    help="train only the last N backbone stages (0..5; L0 has stages 0-4) + neck + final norm; "
+                         "-1 = whole encoder")
+    ap.add_argument("--freeze-norm-bias", action="store_true",
+                    help="keep all 1-D encoder params (norm affine, biases) frozen")
+    ap.add_argument("--feat-loss", default="mse", choices=["mse", "nmse", "cos"],
+                    help="feature preservation: mse; nmse = mse / var(frozen features); cos = 1 - cosine per location")
+    ap.add_argument("--clip-mode", default="joint", choices=["joint", "separate"],
+                    help="grad clipping over decoder+encoder jointly (original) or each separately")
+    ap.add_argument("--clip", type=float, default=1.0)
+    ap.add_argument("--init-from", default="", help="checkpoint to initialise decoder (+ encoder if stored) from")
     ap.add_argument("--d", type=int, default=256)
     ap.add_argument("--queries", type=int, default=10)
     ap.add_argument("--layers", type=int, default=3)
@@ -326,6 +339,7 @@ def main():
     ap.add_argument("--w-mask", type=float, default=0.0, help="mask loss through the frozen decoder")
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--eval-every", type=int, default=1, help="epochs between dev evals")
+    ap.add_argument("--eval-at-start", action="store_true", help="dev eval before training (logged as epoch 0)")
     ap.add_argument("--dev-images", type=int, default=0, help="limit dev images (smoke tests)")
     args = ap.parse_args()
 
@@ -349,17 +363,30 @@ def main():
     enc = sam.model.image_encoder
     train_enc = not args.freeze_encoder
     teacher = None
+    enc_params = []
     if train_enc:
         teacher = copy.deepcopy(enc).eval()
-        for p in enc.parameters():
-            p.requires_grad_(True)
+        n_st = len(enc.backbone.stages)
+        k = n_st if args.enc_train_stages < 0 else min(args.enc_train_stages, n_st)
+        trainable = list(enc.backbone.stages[n_st - k:]) + [enc.neck, enc.norm] if k < n_st else [enc]
+        for m in trainable:
+            for p in m.parameters():
+                p.requires_grad_(not (args.freeze_norm_bias and p.ndim <= 1))
+        enc_params = [p for p in enc.parameters() if p.requires_grad]
     dec = GroundingDecoder(d=args.d, n_queries=args.queries, n_layers=args.layers, use_hr=not args.no_hr).to(dev)
+    if args.init_from:
+        ck0 = torch.load(args.init_from, map_location=dev, weights_only=False)
+        dec.load_state_dict(ck0["decoder"])
+        if ck0.get("encoder") is not None:
+            enc.load_state_dict(ck0["encoder"])
+        print(f"== init from {args.init_from} (epoch {ck0.get('epoch')})", flush=True)
+        del ck0
     text_idx, text_emb = load_text_embeddings(center=True)
     assert sorted(text_idx) == CATS
     text_emb = text_emb.to(dev)
     system = FTSystem(sam, dec, text_emb, text_idx)
     print(f"== params: decoder {count_params(dec):,}, encoder {count_params(enc):,} "
-          f"({'trainable' if train_enc else 'frozen'}), total EViT-SAM {sam.num_params()['total']:,}", flush=True)
+          f"({f'{sum(p.numel() for p in enc_params):,} trainable' if train_enc else 'frozen'}), total EViT-SAM {sam.num_params()['total']:,}", flush=True)
 
     rng0 = random.Random(args.seed)
     n_per_epoch = len(epoch_items(train, args, random.Random(0)))
@@ -367,10 +394,11 @@ def main():
     total = args.epochs * steps_per_epoch
     groups = [{"params": dec.parameters(), "lr": args.lr}]
     lambdas = [lr_lambda_factory(total, args.warmup)]
+    freeze = 0
     if train_enc:
         freeze = int(args.enc_freeze_epochs * steps_per_epoch)
-        groups.append({"params": enc.parameters(), "lr": args.enc_lr})
-        lambdas.append(lr_lambda_factory(total, args.warmup, freeze))
+        groups.append({"params": enc_params, "lr": args.enc_lr})
+        lambdas.append(lr_lambda_factory(total, args.warmup if args.enc_warmup < 0 else args.enc_warmup, freeze))
     opt = torch.optim.AdamW(groups, weight_decay=args.wd)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambdas)
     w = {"l1": args.w_l1, "giou": args.w_giou, "cls": args.w_cls, "pres": args.w_pres, "prop": args.w_prop}
@@ -395,6 +423,12 @@ def main():
 
     log = open(run_dir / "log.jsonl", "a")
     stopped = False
+    if args.eval_at_start and start_epoch == 0:
+        dec.eval(); enc.eval()
+        d = evaluate_dev(system, sel, human, gt_cache)
+        rec = {"epoch": 0, "step": 0, **d, "dev_select_score": round((d["dev_box_iou"] + d["dev_f1"]) / 2, 4)}
+        print("== EPOCH " + json.dumps(rec), flush=True)
+        log.write(json.dumps(rec) + "\n"); log.flush()
     for ep in range(start_epoch, args.epochs):
         items = epoch_items(train, args, rng0)
         loader = DataLoader(TrainSet(items, args, seed=args.seed * 1000 + ep), batch_size=args.bs, shuffle=False,
@@ -409,7 +443,8 @@ def main():
             t_data += time.time() - t_last
             xs, idx, hw = xs.to(dev, non_blocking=True), idx.to(dev), hw.to(dev)
             box, pres, pos, cat = box.to(dev), pres.to(dev), pos.to(dev), cat.to(dev)
-            enc_on = train_enc and opt.param_groups[1]["lr"] > 0
+            # encoder path once the decoder-only warm start is over (also with --enc-lr 0: control run)
+            enc_on = train_enc and step >= freeze
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 if enc_on:
                     f, s1 = encode_parts(enc, xs)
@@ -421,10 +456,17 @@ def main():
                     f0 = f
                 out = dec(f, s1, text_emb[cat], idx, hw)
                 loss, parts, matched = decoder_losses(out, box, pos, pres, w)
-                if enc_on and args.w_feat > 0:
-                    l_feat = F.mse_loss(f.float(), f0.float())
-                    loss = loss + args.w_feat * l_feat
-                    parts["feat"] = l_feat.item()
+                if enc_on:
+                    ff, f0f = f.float(), f0.float()
+                    l_mse = F.mse_loss(ff, f0f)
+                    var0 = f0f.var().detach()
+                    l_nmse = l_mse / var0
+                    l_cos = 1 - F.cosine_similarity(ff, f0f, dim=1).mean()
+                    l_feat = {"mse": l_mse, "nmse": l_nmse, "cos": l_cos}[args.feat_loss]
+                    if args.w_feat > 0:
+                        loss = loss + args.w_feat * l_feat
+                    parts.update(feat=l_feat.item(), feat_mse=l_mse.item(), feat_nmse=l_nmse.item(),
+                                 feat_cos=l_cos.item(), feat_var0=var0.item())
                 if args.w_mask > 0 and pos.any():
                     pi = pos.nonzero().squeeze(1)
                     pbox = out["boxes"][-1][pi, matched[pi]]
@@ -436,9 +478,19 @@ def main():
                     parts["mask"] = l_mask.item()
             opt.zero_grad(set_to_none=True)
             loss.backward()
-            gn = torch.nn.utils.clip_grad_norm_(list(dec.parameters()) + (list(enc.parameters()) if train_enc else []), 1.0)
+            dec_p = [p for p in dec.parameters() if p.grad is not None]
+            enc_p = [p for p in enc_params if p.grad is not None] if enc_on else []
+            if args.clip_mode == "joint":
+                gn = torch.nn.utils.clip_grad_norm_(dec_p + enc_p, args.clip)
+                gn_dec = torch.linalg.vector_norm(torch.stack([p.grad.norm() for p in dec_p])) * max(1.0, float(gn) / args.clip)
+                gn_enc = (float(gn) ** 2 - float(gn_dec) ** 2) ** 0.5 if enc_p else 0.0
+            else:
+                gn_dec = torch.nn.utils.clip_grad_norm_(dec_p, args.clip)
+                gn_enc = torch.nn.utils.clip_grad_norm_(enc_p, args.clip) if enc_p else 0.0
+                gn = (float(gn_dec) ** 2 + float(gn_enc) ** 2) ** 0.5
             opt.step(); sched.step(); step += 1; nb += 1
             parts["loss"] = loss.item(); parts["gnorm"] = float(gn)
+            parts["gn_dec"] = float(gn_dec); parts["gn_enc"] = float(gn_enc)
             for k, v in parts.items():
                 sums[k] += v
             if step % 50 == 0 or step <= 3:

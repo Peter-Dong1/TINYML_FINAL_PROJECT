@@ -1,0 +1,77 @@
+{
+  "B_rel_weight_change": {
+    "backbone.stage0": 0.00423,
+    "backbone.stage1": 0.00717,
+    "backbone.stage2": 0.00558,
+    "backbone.stage3": 0.00363,
+    "backbone.stage4": 0.0075,
+    "neck": 0.01586,
+    "norm": 0.01618
+  },
+  "B_ckpt_epoch": 23,
+  "F_stats": {
+    "mean": -0.003296,
+    "var": 0.010056,
+    "mean_sq": 0.010067,
+    "chan_var_mean": 0.007763,
+    "abs_max": 0.904226,
+    "loc_norm_mean": 1.595599,
+    "B_mse": 0.006664,
+    "B_nmse": 0.662698,
+    "B_1mcos": 0.45312
+  },
+  "grad_norm_dec": 25.465,
+  "grad_norm_wrt_F": 3.4403,
+  "grad_norm_enc_per_module": {
+    "backbone.stage0": 116.798,
+    "backbone.stage1": 45.441,
+    "backbone.stage2": 29.066,
+    "backbone.stage3": 1867.924,
+    "backbone.stage4": 2480.751,
+    "neck": 649.195,
+    "norm": 19.535
+  },
+  "grad_norm_enc_total": 3175.161,
+  "top_param_grads_last_batch": [
+    [
+      "backbone.stages.4.op_list.2.local_module.main.point_conv.conv.weight",
+      2371.33
+    ],
+    [
+      "backbone.stages.4.op_list.3.local_module.main.point_conv.conv.weight",
+      2189.68
+    ],
+    [
+      "backbone.stages.4.op_list.1.local_module.main.point_conv.conv.weight",
+      2042.46
+    ],
+    [
+      "backbone.stages.3.op_list.4.main.point_conv.conv.weight",
+      1307.53
+    ],
+    [
+      "backbone.stages.3.op_list.1.main.point_conv.conv.weight",
+      1273.26
+    ],
+    [
+      "backbone.stages.4.op_list.4.local_module.main.point_conv.conv.weight",
+      1268.31
+    ],
+    [
+      "backbone.stages.3.op_list.2.main.point_conv.conv.weight",
+      1198.49
+    ],
+    [
+      "neck.middle.op_list.3.main.point_conv.conv.weight",
+      1046.97
+    ],
+    [
+      "backbone.stages.3.op_list.3.main.point_conv.conv.weight",
+      1022.65
+    ],
+    [
+      "backbone.stages.3.op_list.0.main.point_conv.conv.weight",
+      694.23
+    ]
+  ]
+}
