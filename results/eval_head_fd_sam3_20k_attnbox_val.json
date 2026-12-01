@@ -1,0 +1,109 @@
+{
+  "system": "head:fd_sam3_20k_attnbox",
+  "split": "val",
+  "presence_threshold": 0.54,
+  "n_pairs": 1586,
+  "positives": {
+    "n": 793,
+    "e2e_mIoU": 0.21,
+    "cond_mIoU": 0.2364,
+    "box_mIoU": 0.3024,
+    "box_acc@0.5": 0.3304,
+    "presence_recall": 0.7024
+  },
+  "presence": {
+    "precision": 0.6826,
+    "recall": 0.7024,
+    "f1": 0.6924,
+    "accuracy": 0.6879
+  },
+  "by_size": {
+    "small": {
+      "n": 267,
+      "e2e_mIoU": 0.1036,
+      "cond_mIoU": 0.1322,
+      "box_mIoU": 0.1285,
+      "box_acc@0.5": 0.0936,
+      "presence_recall": 0.5618
+    },
+    "medium": {
+      "n": 335,
+      "e2e_mIoU": 0.2455,
+      "cond_mIoU": 0.2676,
+      "box_mIoU": 0.3177,
+      "box_acc@0.5": 0.3522,
+      "presence_recall": 0.7612
+    },
+    "large": {
+      "n": 191,
+      "e2e_mIoU": 0.2965,
+      "cond_mIoU": 0.3274,
+      "box_mIoU": 0.5189,
+      "box_acc@0.5": 0.623,
+      "presence_recall": 0.7958
+    },
+    "medium+large": {
+      "n": 526,
+      "e2e_mIoU": 0.264,
+      "cond_mIoU": 0.2894,
+      "box_mIoU": 0.3907,
+      "box_acc@0.5": 0.4506,
+      "presence_recall": 0.7738
+    }
+  },
+  "by_category": {
+    "bottle": {
+      "n": 177,
+      "e2e_mIoU": 0.2561,
+      "cond_mIoU": 0.2818,
+      "box_mIoU": 0.3057,
+      "box_acc@0.5": 0.3616,
+      "presence_recall": 0.6723,
+      "presence_precision": 0.6648
+    },
+    "bowl": {
+      "n": 178,
+      "e2e_mIoU": 0.1904,
+      "cond_mIoU": 0.2364,
+      "box_mIoU": 0.4004,
+      "box_acc@0.5": 0.4551,
+      "presence_recall": 0.6798,
+      "presence_precision": 0.6994
+    },
+    "cup": {
+      "n": 215,
+      "e2e_mIoU": 0.2208,
+      "cond_mIoU": 0.2394,
+      "box_mIoU": 0.2877,
+      "box_acc@0.5": 0.3302,
+      "presence_recall": 0.7581,
+      "presence_precision": 0.6198
+    },
+    "fork": {
+      "n": 118,
+      "e2e_mIoU": 0.2353,
+      "cond_mIoU": 0.2562,
+      "box_mIoU": 0.2956,
+      "box_acc@0.5": 0.2712,
+      "presence_recall": 0.7458,
+      "presence_precision": 0.8073
+    },
+    "spoon": {
+      "n": 105,
+      "e2e_mIoU": 0.1151,
+      "cond_mIoU": 0.1316,
+      "box_mIoU": 0.1687,
+      "box_acc@0.5": 0.1333,
+      "presence_recall": 0.6286,
+      "presence_precision": 0.7174
+    }
+  },
+  "efficiency": {
+    "head_params": 527366,
+    "efficientvit_sam_params": 34792784,
+    "text_encoder_params": 63428096,
+    "head_latency_ms_median": 1.018,
+    "device": "cuda",
+    "note": "category embeddings are precomputed, so the text encoder does not run per query"
+  }
+}
