@@ -36,7 +36,7 @@ from PIL import Image  # noqa: E402
 from torch.utils.data import DataLoader, Dataset  # noqa: E402
 from torchvision.transforms import v2  # noqa: E402
 
-from evaluate_adapter import quick_metrics, run_pairs  # noqa: E402
+from evaluate_adapter import labelfree_thresholds, quick_metrics, run_pairs, run_sam3_dev, sam3_dev_queries  # noqa: E402
 from tgsam.adapter import Adapter, Sam3Head, StageHook, autocast, count_params, evit_feats, valid_hw_tensor  # noqa: E402
 from tgsam.data import load_pairs  # noqa: E402
 from tgsam.distill import load_images  # noqa: E402
@@ -64,10 +64,11 @@ class PoolImages(Dataset):
         return xe, xs, torch.tensor([img.height, img.width])
 
 
-def build_images(limit=None):
+def build_images(limit=None, pools=("pool", "poolx")):
     excl = {p["image_id"] for s in ("dev", "val") for p in load_pairs(s)}
+    excl |= {im["image_id"] for im in load_images("dev")}          # SAM 3-labelled distill dev (label-free selection)
     ims, seen, missing = [], set(), 0
-    for s in ("pool", "poolx"):
+    for s in pools:
         for im in load_images(s):
             if im["image_id"] in excl or im["image_id"] in seen:
                 continue
@@ -76,7 +77,8 @@ def build_images(limit=None):
                 continue
             seen.add(im["image_id"])
             ims.append(im)
-    print(f"train images: {len(ims)} (pool+poolx, excluding dev/val images; {missing} missing files skipped)", flush=True)
+    print(f"train images: {len(ims)} ({'+'.join(pools)}, excluding dev/val/distill-dev images; {missing} missing files "
+          "skipped)", flush=True)
     return ims[:limit] if limit else ims
 
 
@@ -159,6 +161,13 @@ def main():
     ap.add_argument("--eval-min", type=float, default=30)
     ap.add_argument("--ckpt-min", type=float, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pools", default="pool,poolx", help="comma-separated data/distill/<name>.jsonl image lists")
+    ap.add_argument("--init", default="", help="checkpoint whose adapter weights initialise a NEW run (step 0)")
+    ap.add_argument("--stop-hours", type=float, default=0,
+                    help="wall-clock limit of THIS invocation: save last.pt and exit 0 without DONE (job chaining)")
+    ap.add_argument("--labelfree-eval", action="store_true",
+                    help="also evaluate on the SAM 3-labelled distill dev at each eval; keeps best.pt by its label-free "
+                         "selection score and best_human.pt by human-dev e2e")
     args = ap.parse_args()
 
     run_dir = OUTPUTS / "runs_adapter" / args.run
@@ -181,11 +190,21 @@ def main():
         adapter.load_state_dict(ck["adapter"]); opt.load_state_dict(ck["opt"])
         state = {k: ck[k] for k in state}
         print(f"RESUMED from {ck_path}: step {state['step']}, {state['train_seconds'] / 3600:.2f} h trained", flush=True)
+    elif args.init:
+        ck = torch.load(args.init, map_location=dev, weights_only=False)
+        adapter.load_state_dict(ck["adapter"])
+        print(f"INIT adapter weights from {args.init} (its step {ck['step']}, {ck['train_seconds'] / 3600:.2f} h); "
+              "fresh optimiser + schedule", flush=True)
+        del ck
+    t_start = time.time()
 
-    def save():
-        tmp = run_dir / "last.pt.tmp"
-        torch.save({"adapter": adapter.state_dict(), "opt": opt.state_dict(), "args": vars(args), **state}, tmp)
-        os.replace(tmp, ck_path)
+    def save(name="last"):
+        tmp = run_dir / f"{name}.pt.tmp"
+        torch.save({"adapter": adapter.state_dict(), "opt": opt.state_dict() if name == "last" else None,
+                    "args": vars(args), **state}, tmp)
+        os.replace(tmp, run_dir / f"{name}.pt")
+        if name != "last":
+            return
         (RESULTS).mkdir(exist_ok=True)
         (RESULTS / f"train_adapter_{args.run}.json").write_text(json.dumps(
             {"args": vars(args), "adapter_params": count_params(adapter), "step": state["step"],
@@ -194,6 +213,7 @@ def main():
 
     dev_pairs = dev_subset(args.dev_pairs)
     gt_cache = {}
+    lf_queries = sam3_dev_queries() if args.labelfree_eval else None
 
     def do_eval():
         t0 = time.time()
@@ -201,10 +221,24 @@ def main():
         m = quick_metrics(rows)
         m.update({"step": state["step"], "train_hours": round(state["train_seconds"] / 3600, 3),
                   "eval_s": round(time.time() - t0, 1)})
+        if lf_queries is not None:
+            lf = labelfree_thresholds(run_sam3_dev(adapter, head, sam, hook, lf_queries))
+            m["lf_thr_f1"] = lf["sam3dev_f1"]["threshold"]
+            m["lf_pseudo_f1"] = lf["sam3dev_f1"]["pseudo_f1"]
+            m["lf_thr_rate"] = lf["sam3dev_rate"]["threshold"]
+            m["lf_box_mIoU_vs_sam3"] = lf["box_mIoU_vs_sam3_pseudo_pos"]
+            m["lf_score"] = lf["selection_score"]
+            m["eval_s"] = round(time.time() - t0, 1)
+        prev = state["evals"]
         state["evals"].append(m)
         print("DEV", json.dumps(m), flush=True)
+        if state["step"] > 0 and lf_queries is not None:
+            if all(m["lf_score"] > e.get("lf_score", -1) for e in prev if e["step"] > 0):
+                save("best"); print(f"  new best (label-free score {m['lf_score']}) -> best.pt", flush=True)
+            if all(m["e2e_mIoU"] > e.get("e2e_mIoU", -1) for e in prev if e["step"] > 0):
+                save("best_human"); print(f"  new best (human dev e2e {m['e2e_mIoU']}) -> best_human.pt", flush=True)
 
-    ims = build_images(args.limit_images or None)
+    ims = build_images(args.limit_images or None, tuple(args.pools.split(",")))
     budget = args.max_hours * 3600
     if state["step"] == 0:
         do_eval()
@@ -285,6 +319,13 @@ def main():
             if state["train_seconds"] >= budget:
                 done = True
                 break
+            if args.stop_hours and time.time() - t_start >= args.stop_hours * 3600:
+                break
+        if args.stop_hours and not done and time.time() - t_start >= args.stop_hours * 3600:
+            save()
+            print(f"STOP (--stop-hours {args.stop_hours}): step {state['step']}, "
+                  f"{state['train_seconds'] / 3600:.2f} / {args.max_hours} h trained; resubmit to continue", flush=True)
+            return
         if not done:
             state["epoch"] += 1
             state["pos"] = 0
