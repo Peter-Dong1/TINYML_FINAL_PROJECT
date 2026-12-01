@@ -6,6 +6,7 @@ so the script is safe to re-run.
 Usage:
     python scripts/download_images.py [--splits train dev val] [--workers 16]
     python scripts/download_images.py --splits --distill-pool 20000   # first N images of data/distill/pool.jsonl
+    python scripts/download_images.py --splits --distill-pool 50000 --distill-set poolx
 """
 
 import argparse
@@ -47,11 +48,12 @@ def main():
     ap.add_argument("--splits", nargs="*", default=["train", "dev", "val"])
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--distill-pool", type=int, default=0, help="also fetch the first N pool images")
+    ap.add_argument("--distill-set", default="pool", help="image list for --distill-pool (pool or poolx)")
     args = ap.parse_args()
 
     todo = set()
     if args.distill_pool:
-        with open(DATA / "distill" / "pool.jsonl") as f:
+        with open(DATA / "distill" / f"{args.distill_set}.jsonl") as f:
             for _, line in zip(range(args.distill_pool), f):
                 p = json.loads(line)
                 todo.add((p["coco_split"], p["file_name"]))
