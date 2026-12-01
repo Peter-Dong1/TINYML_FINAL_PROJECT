@@ -1,0 +1,102 @@
+{
+  "gpu": "NVIDIA L40S",
+  "torch": "2.10.0+cu128",
+  "batch": 1,
+  "image_hw": [
+    401,
+    640
+  ],
+  "params": {
+    "sam3": {
+      "vision_trunk_vit": 446237696,
+      "vision_neck_all_levels": 7802112,
+      "vision_neck_level2_used_by_detector": 852480,
+      "text_encoder": 353724672,
+      "geometry_encoder": 8215808,
+      "fusion_encoder": 9472512,
+      "detr_decoder": 11575093,
+      "dot_prod_scoring": 1182976,
+      "segmentation_head": 2298881,
+      "total": 840509750,
+      "detector_head_used": 30446389
+    },
+    "efficientvit_sam_l0": {
+      "image_encoder": 30728224,
+      "prompt_encoder": 6220,
+      "mask_decoder": 4058340,
+      "total": 34792784
+    },
+    "adapter_default": 4657920,
+    "adapter_noattn": 3077376
+  },
+  "latency": {
+    "sam3_set_image_full_backbone": {
+      "median_ms": 47.366,
+      "p90_ms": 47.481
+    },
+    "sam3_trunk_plus_neck_level2": {
+      "median_ms": 44.631,
+      "p90_ms": 44.666
+    },
+    "sam3_forward_text_1_prompt": {
+      "median_ms": 4.498,
+      "p90_ms": 4.541
+    },
+    "sam3_forward_grounding_with_seg_head": {
+      "median_ms": 21.78,
+      "p90_ms": 21.834
+    },
+    "sam3_detector_head_72x72": {
+      "median_ms": 16.421,
+      "p90_ms": 16.492
+    },
+    "sam3_detector_head_64x64": {
+      "median_ms": 16.575,
+      "p90_ms": 16.628
+    },
+    "sam3_detector_head_72x72_5prompts": {
+      "median_ms": 37.466,
+      "p90_ms": 37.815
+    },
+    "evit_l0_encoder_fp32": {
+      "median_ms": 2.617,
+      "p90_ms": 2.635
+    },
+    "evit_l0_encoder_bf16": {
+      "median_ms": 3.609,
+      "p90_ms": 3.642
+    },
+    "adapter_default_fp32": {
+      "median_ms": 5.719,
+      "p90_ms": 5.769
+    },
+    "adapter_default_bf16": {
+      "median_ms": 2.17,
+      "p90_ms": 2.184
+    },
+    "adapter_noattn_fp32": {
+      "median_ms": 1.301,
+      "p90_ms": 1.309
+    },
+    "adapter_noattn_bf16": {
+      "median_ms": 1.298,
+      "p90_ms": 1.304
+    },
+    "evit_prompt_enc_mask_decoder": {
+      "median_ms": 2.03,
+      "p90_ms": 2.049
+    }
+  },
+  "pipeline_estimate_ms": {
+    "evit_encoder_fp32": 2.617,
+    "adapter_bf16": 2.17,
+    "sam3_head_72_bf16": 16.421,
+    "evit_mask_decoder": 2.03,
+    "total": 23.24,
+    "reference": {
+      "old_system_ms": 9.5,
+      "sam3_ms": 75.7,
+      "note": "references measured on L40S"
+    }
+  }
+}

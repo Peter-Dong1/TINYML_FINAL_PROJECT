@@ -1,0 +1,204 @@
+{
+  "system": "adapter:main",
+  "checkpoint": "last",
+  "checkpoint_step": 14126,
+  "train_hours": 3.9,
+  "split": "val",
+  "presence_threshold": 0.12,
+  "threshold_rule": "max presence F1 on human dev (938 pairs), grid 0.01",
+  "dev_f1_at_thr": 0.7562,
+  "n_pairs": 1586,
+  "positives": {
+    "n": 793,
+    "e2e_mIoU": 0.4253,
+    "cond_mIoU": 0.489,
+    "box_mIoU": 0.5364,
+    "box_acc@0.5": 0.5927,
+    "presence_recall": 0.768
+  },
+  "presence": {
+    "precision": 0.7148,
+    "recall": 0.768,
+    "f1": 0.7404,
+    "accuracy": 0.7308
+  },
+  "by_size": {
+    "small": {
+      "n": 267,
+      "e2e_mIoU": 0.2301,
+      "cond_mIoU": 0.2933,
+      "box_mIoU": 0.3039,
+      "box_acc@0.5": 0.3596,
+      "presence_recall": 0.6292
+    },
+    "medium": {
+      "n": 335,
+      "e2e_mIoU": 0.5037,
+      "cond_mIoU": 0.5656,
+      "box_mIoU": 0.5923,
+      "box_acc@0.5": 0.6567,
+      "presence_recall": 0.8239
+    },
+    "large": {
+      "n": 191,
+      "e2e_mIoU": 0.5605,
+      "cond_mIoU": 0.6283,
+      "box_mIoU": 0.7631,
+      "box_acc@0.5": 0.8063,
+      "presence_recall": 0.8639
+    },
+    "medium+large": {
+      "n": 526,
+      "e2e_mIoU": 0.5243,
+      "cond_mIoU": 0.5884,
+      "box_mIoU": 0.6543,
+      "box_acc@0.5": 0.711,
+      "presence_recall": 0.8384
+    }
+  },
+  "by_category": {
+    "bottle": {
+      "n": 177,
+      "e2e_mIoU": 0.5074,
+      "cond_mIoU": 0.5672,
+      "box_mIoU": 0.5652,
+      "box_acc@0.5": 0.6554,
+      "presence_recall": 0.7853,
+      "presence_precision": 0.6881
+    },
+    "bowl": {
+      "n": 178,
+      "e2e_mIoU": 0.3941,
+      "cond_mIoU": 0.4746,
+      "box_mIoU": 0.6172,
+      "box_acc@0.5": 0.691,
+      "presence_recall": 0.764,
+      "presence_precision": 0.7351
+    },
+    "cup": {
+      "n": 215,
+      "e2e_mIoU": 0.4656,
+      "cond_mIoU": 0.5397,
+      "box_mIoU": 0.5404,
+      "box_acc@0.5": 0.6093,
+      "presence_recall": 0.786,
+      "presence_precision": 0.6353
+    },
+    "fork": {
+      "n": 118,
+      "e2e_mIoU": 0.4113,
+      "cond_mIoU": 0.4514,
+      "box_mIoU": 0.5455,
+      "box_acc@0.5": 0.5593,
+      "presence_recall": 0.8136,
+      "presence_precision": 0.8421
+    },
+    "spoon": {
+      "n": 105,
+      "e2e_mIoU": 0.2729,
+      "cond_mIoU": 0.3202,
+      "box_mIoU": 0.3321,
+      "box_acc@0.5": 0.3238,
+      "presence_recall": 0.6571,
+      "presence_precision": 0.8118
+    }
+  },
+  "dev_metrics": {
+    "n": 938,
+    "best_f1_thr": 0.12,
+    "presence_f1_best": 0.7562,
+    "thr_used": 0.12,
+    "presence_f1_at_0.44": 0.5593,
+    "box_mIoU": 0.5465,
+    "box_acc@0.5": 0.5991,
+    "cond_mIoU": 0.4861,
+    "e2e_mIoU": 0.438,
+    "agree_box_iou_pos": 0.5854,
+    "agree_presence": 0.7623,
+    "score_corr_vs_sam3": 0.6137,
+    "sam3_e2e_mIoU_same_pairs": 0.6719,
+    "sam3_box_mIoU_same_pairs": 0.8096
+  },
+  "agreement_with_sam3": {
+    "agree_box_iou_pos": 0.5537,
+    "agree_presence": 0.756,
+    "score_corr_vs_sam3": 0.6301,
+    "sam3_e2e_mIoU_same_pairs": 0.641,
+    "sam3_box_mIoU_same_pairs": 0.8022
+  },
+  "localization_vs_segmentation": {
+    "human_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.7905
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.7684
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.8017
+      }
+    },
+    "sam3_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.7081
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.623
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.7512
+      }
+    },
+    "predicted_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.489
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.2933
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.5884
+      }
+    }
+  },
+  "efficiency": {
+    "adapter_params": 4657920,
+    "sam3_detector_head_params": 30446389,
+    "efficientvit_sam_params": 34792784,
+    "per_query_ms_median_incl_encoder_amortised": 18.121,
+    "device": "NVIDIA L40S",
+    "note": "see results/sam3_head_cost.json for per-component latency"
+  },
+  "train_args": {
+    "run": "main",
+    "max_hours": 3.9,
+    "batch": 8,
+    "kd_cats": 2,
+    "lr": 0.001,
+    "wd": 0.05,
+    "warmup": 300,
+    "w_feat": 1.0,
+    "w_cos": 1.0,
+    "w_kd": 1.0,
+    "w_mem": 0.5,
+    "kd_warm_frac": 0.03,
+    "n_conv": 4,
+    "n_attn": 2,
+    "no_stages": false,
+    "workers": 14,
+    "limit_images": 0,
+    "dev_pairs": 300,
+    "eval_min": 30,
+    "ckpt_min": 10,
+    "seed": 0
+  }
+}
