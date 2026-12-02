@@ -58,7 +58,7 @@ can match a chart to the Methods diagram.
 |---|---|---|
 | `fig2_accuracy_vs_speed` | Results, top (13.96" x 9.4") | How much accuracy do we keep for how much speed? Marker area = parameters. |
 | `fig3_labels_and_data` | Results, middle (13.96" x 4.9") | Do we need human labels (no) or more images (yes)? Decoder only. |
-| `fig4_example_masks_INTERIM` | Results, bottom | **Placeholder.** A crop of the old head's `fig8_qualitative_success.png`. Replace with decoder vs SAM 3 masks on 2 to 3 val images, plus one failure. |
+| `fig4_example_masks` | Results, bottom | Human box vs Grounding DINO vs ② decoder, same frozen mask decoder. Columns at the 85th/65th/50th percentile of the decoder's per-object IoU on all 793 val positives, plus a random typical miss (not cherry-picked). `python poster/make_fig4_examples.py --per-pair <ft_A_big_single_val_per_pair.jsonl>`. Replaces the interim crop. |
 | `fig5a_right_box_right_mask` | Discussion, left (6.83" x 5.3") | Is the mask decoder the problem? No: with the right box, masks reach 0.79. |
 | `fig5b_resolution_not_params` | Discussion, right (6.83" x 5.3") | Did the decoder win by size? No: without hi-res features it is no better than the tiny head. |
 | `fig6_small_objects` | Discussion, "What this means" (6.83" x 5.3") | Where is the remaining gap? Small objects. |

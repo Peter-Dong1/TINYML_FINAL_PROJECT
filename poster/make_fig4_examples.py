@@ -33,37 +33,48 @@ from tgsam.paths import OUTPUTS  # noqa: E402
 SAM3_THR = 0.44  # SAM 3 presence threshold used in every eval
 ORANGE, DARK, WHITE, INK, INK2 = "#f47230", "#4a4a4a", "#ffffff", "#191919", "#555555"
 SAM3_FILL = "#5b6ee1"  # gray is invisible on photos; label text stays DARK
-ROWS = [("sam3", "SAM 3\n(teacher)\n75.7 ms", SAM3_FILL), ("ours", "② Decoder\n(ours)\n11.7 ms", ORANGE)]
+GDINO_THR = 0.33  # Grounding DINO presence threshold (01_grounding_head/results/eval_teacher_groundingdino_val.json)
+ROW_DEFS = {
+    "human": ("Human box\n(upper bound)", "#2f9e5f"),
+    "gdino": ("Grounding\nDINO\n58.2 ms", "#5b6ee1"),
+    "sam3": ("SAM 3\n(teacher)\n75.7 ms", "#8e5bd6"),
+    "ours": ("② Decoder\n(ours)\n11.7 ms", ORANGE),
+}
 
 plt.rcParams.update({"font.family": ["Arial", "Liberation Sans", "DejaVu Sans"]})
 
 
-def pick(rows, s3, pairs):
-    pos = [r for r in rows if r["label"] == 1 and "analysis" in r and s3.get(r["pair_id"], {}).get("box_xyxy")
-           and (s3[r["pair_id"]]["score"] or 0) >= SAM3_THR]
-    def interior(r, m=0.12):  # object away from the photo border, so the square crop shows context on all sides
+QUANTILES = [0.85, 0.65, 0.50]  # columns 1-3: decoder IoU at these percentiles of all val positives
+
+
+def pick(rows, s3, pairs, seed=0):
+    """Representative, not best-case: columns 1-3 sit at fixed percentiles of the decoder's per-object
+    mask IoU over all 793 val positives; column 4 is a random typical miss (the most common miss type:
+    small object, decoder says "not present"). Only filters: distinct categories / images, and the object
+    not touching the photo border (so the crop has context). SAM 3's result is NOT used for picking."""
+    import random
+    def interior(r, m=0.05):
         q = pairs[r["pair_id"]]; x0, y0, x1, y1 = q["bbox_xyxy"]; W, H = q["width"], q["height"]
         return x0 > m * W and y0 > m * H and x1 < (1 - m) * W and y1 < (1 - m) * H
-    pos = [r for r in pos if interior(r)]
-    used, out = set(), []
-    for cat in ["cup", "bottle", "bowl"]:
-        c = [r for r in pos if r["category"] == cat and r["size"] == "medium" and r["present"]
-             and 0.8 < r["e2e_iou"] < 0.95 and r["analysis"]["sam3_box"] > 0.8]
-        c.sort(key=lambda r: -min(r["e2e_iou"], r["analysis"]["sam3_box"]))
-        for r in c:
-            img = r["pair_id"].split("-")[1]
-            if img not in used:
-                used.add(img); out.append(r); break
-    for cat in ["fork", "spoon"]:  # failure: small object SAM 3 finds and we miss
-        c = [r for r in pos if r["category"] == cat and r["size"] == "small" and r["e2e_iou"] < 0.1
-             and r["analysis"]["sam3_box"] > 0.7 and r["pair_id"].split("-")[1] not in used]
-        c.sort(key=lambda r: -r["analysis"]["sam3_box"])
-        if c:
-            out.append(c[0]); break
+    allpos = [r for r in rows if r["label"] == 1]
+    vals = sorted(r["e2e_iou"] for r in allpos)
+    pos = [r for r in allpos if interior(r)]
+    used_cat, used_img, out = set(), set(), []
+    for q in QUANTILES:
+        target = vals[int(q * (len(vals) - 1))]
+        c = [r for r in pos if r["category"] not in used_cat and r["pair_id"].split("-")[1] not in used_img]
+        r = min(c, key=lambda r: (abs(r["e2e_iou"] - target), r["pair_id"]))
+        r["_tag"] = f"{round(q * 100)}th percentile" if q != 0.5 else "median"
+        used_cat.add(r["category"]); used_img.add(r["pair_id"].split("-")[1]); out.append(r)
+    miss = [r for r in pos if not r["present"] and r["size"] == "small" and r["category"] not in used_cat
+            and r["pair_id"].split("-")[1] not in used_img]
+    r = random.Random(seed).choice(sorted(miss, key=lambda r: r["pair_id"]))
+    r["_tag"] = f"typical miss ({sum(v == 0 for v in vals) / len(vals):.0%} of cases)"
+    out.append(r)
     return out
 
 
-def crop_box(boxes, W, H, pad=1.6, min_side=220):
+def crop_box(boxes, W, H, pad=1.1, min_side=200):
     b = np.array([x for x in boxes if x is not None])
     x0, y0, x1, y1 = b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max()
     side = max(max(x1 - x0, y1 - y0) * (1 + pad), min_side)
@@ -85,8 +96,10 @@ def panel(ax, img, mask, box, gt, crop, color):
     xs, ys = np.arange(x0, x1), np.arange(y0, y1)
     ax.contour(xs + 0.5, ys + 0.5, gt[y0:y1, x0:x1].astype(float), levels=[0.5], colors=WHITE, linewidths=1.6,
                linestyles="dashed")
+    if mask is not None:
+        ax.contour(xs + 0.5, ys + 0.5, mask[y0:y1, x0:x1].astype(float), levels=[0.5], colors=[color], linewidths=2.2)
     if box is not None:
-        ax.add_patch(Rectangle((box[0], box[1]), box[2] - box[0], box[3] - box[1], fill=False, ec=color, lw=2.5))
+        ax.add_patch(Rectangle((box[0], box[1]), box[2] - box[0], box[3] - box[1], fill=False, ec=color, lw=1.6, ls=(0, (4, 2)), alpha=0.9))
     ax.set_xlim(x0, x1); ax.set_ylim(y1, y0)
     ax.set_xticks([]); ax.set_yticks([])
     for s in ax.spines.values():
@@ -97,30 +110,39 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-pair", default=str(OUTPUTS / "eval" / "ft_A_big_single_val_per_pair.jsonl"))
     ap.add_argument("--ids", default="", help="comma-separated pair_ids to use instead of automatic picks")
+    ap.add_argument("--rows", default="human,gdino,ours", help="any of human,gdino,sam3,ours")
+    ap.add_argument("--out", default="fig4_example_masks")
     args = ap.parse_args()
+    row_keys = args.rows.split(",")
     torch.set_num_threads(4)
 
     rows = {(r := json.loads(line))["pair_id"]: r for line in open(args.per_pair)}
     pairs = {p["pair_id"]: p for p in load_pairs("val")}
     s3 = load_teacher_boxes("sam3", "val")
+    gd = load_teacher_boxes("groundingdino", "val")
     sel = [rows[i] for i in args.ids.split(",")] if args.ids else pick(list(rows.values()), s3, pairs)
     print("picked:", [r["pair_id"] for r in sel])
 
     sam = FrozenEfficientViTSam("l0", device="cuda" if torch.cuda.is_available() else "cpu")
-    fig, axes = plt.subplots(2, len(sel), figsize=(3.6 * len(sel) + 1.9, 7.9),
-                             gridspec_kw=dict(wspace=0.04, hspace=0.16, left=0.12, right=0.995, top=0.9, bottom=0.03))
+    FH = 3.75 * len(row_keys) + 1.1
+    fig, axes = plt.subplots(len(row_keys), len(sel), figsize=(3.6 * len(sel) + 1.9, FH),
+                             gridspec_kw=dict(wspace=0.05, hspace=0.07, left=0.135, right=0.995, top=1 - 0.75 / FH, bottom=1.0 / FH))
     for j, r in enumerate(sel):
         p = pairs[r["pair_id"]]
         img, gt = load_image(p), gt_mask(p)
         H, W = gt.shape
         sam.encode(img)
         ours_box = r["box"] if r["present"] else None
-        boxes = {"sam3": s3[r["pair_id"]]["box_xyxy"], "ours": ours_box}
-        crop = tuple(int(round(v)) for v in crop_box([p["bbox_xyxy"], boxes["sam3"], ours_box], W, H))
-        fail = r["e2e_iou"] < 0.1
-        axes[0, j].set_title(f"“{p['category']}”" + ("  (small: failure)" if fail else ""), fontsize=17,
-                             color=INK, loc="left", pad=6)
-        for i, (key, _, color) in enumerate(ROWS):
+        def thr(src, th):
+            d = src[r["pair_id"]]
+            return d["box_xyxy"] if (d["score"] or 0) >= th else None
+        boxes = {"human": p["bbox_xyxy"], "gdino": thr(gd, GDINO_THR), "sam3": thr(s3, SAM3_THR), "ours": ours_box}
+        crop = tuple(int(round(v)) for v in crop_box([boxes[k] for k in row_keys] + [p["bbox_xyxy"]], W, H))
+        axes[0, j].set_title(f"“{p['category']}”", fontsize=19, color=INK, loc="left", pad=30, fontweight="bold")
+        axes[0, j].text(0.0, 1.015, r.get("_tag", ""), transform=axes[0, j].transAxes, ha="left", va="bottom",
+                        fontsize=13.5, color=INK2, style="italic")
+        for i, key in enumerate(row_keys):
+            color = ROW_DEFS[key][1]
             b = boxes[key]
             m = sam.decode_box(b)[0] if b is not None else None
             iou = mask_iou(m, gt) if m is not None else 0.0
@@ -131,10 +153,15 @@ def main():
                             bbox=dict(boxstyle="round,pad=0.25", fc=color, ec="none", alpha=0.9))
             print(f"  {r['pair_id']:28s} {key:5s} mask IoU {iou:.3f}"
                   + (f"  box IoU {box_iou(b, p['bbox_xyxy']):.2f}" if b is not None else "  (abstains)"))
-    for i, (key, name, color) in enumerate(ROWS):
+    for i, key in enumerate(row_keys):
+        name, color = ROW_DEFS[key]
         axes[i, 0].text(-0.05, 0.5, name, transform=axes[i, 0].transAxes, ha="right", va="center", fontsize=16,
-                        color=DARK if key == "sam3" else color, fontweight="bold")
-    out = REPO / "poster" / "figures" / "fig4_example_masks"
+                        color=color if key == "ours" else DARK, fontweight="bold")
+    fig.text(0.135, 0.5 / FH, "Fill + outline = predicted mask   ·   dashed box = model's box   ·   white dashes = human mask",
+             fontsize=13.5, color=INK2, va="bottom")
+    fig.text(0.135, 0.12 / FH, "Not cherry-picked: columns sit at fixed percentiles of our decoder's mask IoU over all 793 "
+             "val objects; the last is a random typical miss.", fontsize=13.5, color=INK2, va="bottom")
+    out = REPO / "poster" / "figures" / args.out
     for ext in ("png", "pdf"):
         fig.savefig(out.with_suffix(f".{ext}"), dpi=250)
     plt.close(fig)
