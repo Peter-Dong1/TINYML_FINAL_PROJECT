@@ -1,0 +1,56 @@
+{
+  "name": "human",
+  "supervision": "human",
+  "retain_from": null,
+  "teacher_thr": null,
+  "n_train_pairs": 6340,
+  "n_train_positives": 3170,
+  "dropped_train_positives": {
+    "small": 0,
+    "medium": 0,
+    "large": 0
+  },
+  "dropped_dev_positives": {
+    "small": 0,
+    "medium": 0,
+    "large": 0
+  },
+  "head_params": 527366,
+  "best_epoch": 20,
+  "best": {
+    "epoch": 20,
+    "l1": 0.1259,
+    "giou": 0.5195,
+    "pres": 0.4548,
+    "attn": 0.2139,
+    "dev_loss": 7.2092,
+    "dev_box_iou": 0.321,
+    "dev_presence_acc@0.5": 0.6812,
+    "elapsed_s": 85.8,
+    "dev_select_score": 0.5011
+  },
+  "dev_presence_threshold": 0.18,
+  "dev_presence_f1": 0.7268,
+  "train_time_s": 171.5,
+  "device": "cuda",
+  "args": {
+    "supervision": "human",
+    "retain_from": null,
+    "teacher_thr": "auto",
+    "name": "human",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "no_center_text": false,
+    "seed": 0,
+    "limit_images": null
+  }
+}

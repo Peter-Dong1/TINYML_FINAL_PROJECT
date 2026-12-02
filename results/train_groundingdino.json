@@ -1,0 +1,56 @@
+{
+  "name": "groundingdino",
+  "supervision": "groundingdino",
+  "retain_from": null,
+  "teacher_thr": 0.33,
+  "n_train_pairs": 5858,
+  "n_train_positives": 2688,
+  "dropped_train_positives": {
+    "small": 295,
+    "medium": 140,
+    "large": 47
+  },
+  "dropped_dev_positives": {
+    "small": 28,
+    "medium": 23,
+    "large": 9
+  },
+  "head_params": 527366,
+  "best_epoch": 26,
+  "best": {
+    "epoch": 26,
+    "l1": 0.0762,
+    "giou": 0.3483,
+    "pres": 0.2114,
+    "attn": 0.0216,
+    "dev_loss": 7.1391,
+    "dev_box_iou": 0.3629,
+    "dev_presence_acc@0.5": 0.705,
+    "elapsed_s": 103.5,
+    "dev_select_score": 0.534
+  },
+  "dev_presence_threshold": 0.08,
+  "dev_presence_f1": 0.7042,
+  "train_time_s": 159.2,
+  "device": "cuda",
+  "args": {
+    "supervision": "groundingdino",
+    "retain_from": null,
+    "teacher_thr": "auto",
+    "name": "groundingdino",
+    "variant": "l0",
+    "d": 128,
+    "epochs": 40,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "no_center_text": false,
+    "seed": 0,
+    "limit_images": null
+  }
+}
