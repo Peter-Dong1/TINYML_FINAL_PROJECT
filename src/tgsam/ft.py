@@ -395,7 +395,7 @@ def count_params(m: nn.Module) -> int:
 class FTSystem:
     """FrozenEfficientViTSam whose image encoder may hold fine-tuned weights + a GroundingDecoder.
     encode() runs the (fine-tuned) encoder via the SAM predictor, so decode_box() afterwards uses the
-    fine-tuned features with the frozen prompt encoder / mask decoder, exactly as scripts/evaluate.py."""
+    fine-tuned features with the frozen prompt encoder / mask decoder, exactly as experiments/01_grounding_head/scripts/evaluate.py."""
 
     def __init__(self, sam, decoder, text_emb, text_idx):
         self.sam, self.dec = sam, decoder

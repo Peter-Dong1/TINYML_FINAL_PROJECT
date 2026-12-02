@@ -5,7 +5,7 @@ Exposes the two pieces the project needs separately:
   * decode_box(F, box)    -> mask from a box prompt, via the frozen prompt encoder + mask decoder
 
 Setup:  git clone https://github.com/mit-han-lab/efficientvit third_party/efficientvit
-        python scripts/download_checkpoints.py
+        python experiments/00_data/scripts/download_checkpoints.py
 """
 
 import importlib.util
@@ -63,7 +63,7 @@ class FrozenEfficientViTSam:
         create_model, Predictor = _import_efficientvit()
         ckpt = CHECKPOINTS / f"efficientvit_sam_{variant}.pt"
         if not ckpt.exists():
-            raise FileNotFoundError(f"{ckpt} missing — run scripts/download_checkpoints.py --models {variant}")
+            raise FileNotFoundError(f"{ckpt} missing — run experiments/00_data/scripts/download_checkpoints.py --models {variant}")
         self.device = torch.device(device) if device else default_device()
         if self.device.type == "mps" and os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") != "1":
             raise RuntimeError("On MPS, import tgsam before torch (or export PYTORCH_ENABLE_MPS_FALLBACK=1)")

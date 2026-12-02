@@ -78,7 +78,7 @@ def load_teacher_boxes(teacher: str, split: str, require_complete: bool = True) 
     every positive from training.
     """
     path = teacher_boxes_path(teacher, split)
-    fix = f"run: python scripts/cache_teacher_boxes.py --teacher {teacher} --splits {split}"
+    fix = f"run: python experiments/01_grounding_head/scripts/cache_teacher_boxes.py --teacher {teacher} --splits {split}"
     if not path.exists():
         raise TeacherBoxesError(f"{path} does not exist; {fix}")
     if path.stat().st_size == 0:

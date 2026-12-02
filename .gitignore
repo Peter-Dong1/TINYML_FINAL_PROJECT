@@ -27,5 +27,5 @@ __pycache__/
 
 # SLURM logs, smoke tests
 logs/
-# regenerable: scripts/build_distill_pool.py, scripts/distill_label.py
+# regenerable: experiments/00_data/scripts/{build_distill_pool,distill_label}.py
 data/distill/

@@ -1,0 +1,100 @@
+{
+  "name": "v2_filtered_coco_2k_s1",
+  "labels": "coco",
+  "order": "filtered",
+  "seed": 1,
+  "n_images": 2000,
+  "n_examples_kept": 9036,
+  "n_pos": 3170,
+  "pos_by_cat": {
+    "bottle": 561,
+    "bowl": 699,
+    "cup": 708,
+    "fork": 603,
+    "spoon": 599
+  },
+  "hard_neg_by_cat": {
+    "bottle": 1213,
+    "bowl": 1088,
+    "cup": 953,
+    "fork": 1313,
+    "spoon": 1299
+  },
+  "easy_neg_by_cat": {
+    "bottle": 0,
+    "bowl": 0,
+    "cup": 0,
+    "fork": 0,
+    "spoon": 0
+  },
+  "per_epoch": 6340,
+  "total_steps": 7960,
+  "positive_passes": 40.18,
+  "dropped": {
+    "drop_multi": 3044
+  },
+  "selection": {
+    "own": {
+      "run": "v2_filtered_coco_2k_s1",
+      "best_step": 4975,
+      "best_eval": 25,
+      "dev_presence_threshold": 0.05,
+      "dev_n": 938,
+      "dev_n_pos": 469,
+      "best": {
+        "step": 4975,
+        "eval": 25,
+        "l1": 0.0884,
+        "giou": 0.4253,
+        "pres": 0.3345,
+        "attn": 0.0406,
+        "own_box_iou": 0.3151,
+        "own_acc": 0.6812,
+        "own_score": 0.4982,
+        "own_thr": 0.05,
+        "own_f1": 0.709,
+        "selection": "own"
+      }
+    }
+  },
+  "head_params": 527366,
+  "train_time_s": 168.8,
+  "device": "cuda",
+  "args": {
+    "labels": [
+      "coco",
+      "sam3"
+    ],
+    "order": "filtered",
+    "sizes": [
+      2000
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "tag": "",
+    "pos_thr": 0.5,
+    "neg_thr": 0.1,
+    "single_cut": 0.5,
+    "single_only": true,
+    "hard_neg": true,
+    "presence": "hard",
+    "attn_target": "box",
+    "total_steps": 7960,
+    "steps_mult": 1.0,
+    "eval_every": 199,
+    "d": 128,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "bank_store": "auto",
+    "dry_run": false
+  }
+}

@@ -1,4 +1,4 @@
-"""Label store for full distillation (see DISTILL_PLAN.md): per (image, category) a presence score,
+"""Label store for full distillation (see experiments/archive/full_distill/README.md): per (image, category) a presence score,
 instance boxes and a 64x64 soft "where is it" map, in the grounding head's own frame.
 
 The head's frame: EfficientViT-SAM resizes the long side to 512 (int(+0.5) rounding, as in
@@ -87,7 +87,7 @@ class Labels:
     def __init__(self, source: str, set_name: str, n: int | None = None):
         jp, mp = paths(source, set_name)
         if not jp.exists() or not mp.exists():
-            raise FileNotFoundError(f"{jp} / {mp} missing: run scripts/distill_label.py --source {source} --set {set_name}")
+            raise FileNotFoundError(f"{jp} / {mp} missing: run experiments/00_data/scripts/distill_label.py --source {source} --set {set_name}")
         recs = read_done(jp, repair=False)
         images = load_images(set_name)
         n = len(images) if n is None else n

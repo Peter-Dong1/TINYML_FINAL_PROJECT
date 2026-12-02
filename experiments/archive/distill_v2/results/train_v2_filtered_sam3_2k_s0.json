@@ -1,0 +1,128 @@
+{
+  "name": "v2_filtered_sam3_2k_s0",
+  "labels": "sam3",
+  "order": "filtered",
+  "seed": 0,
+  "n_images": 2000,
+  "n_examples_kept": 6887,
+  "n_pos": 2536,
+  "pos_by_cat": {
+    "bottle": 455,
+    "bowl": 532,
+    "cup": 601,
+    "fork": 492,
+    "spoon": 456
+  },
+  "hard_neg_by_cat": {
+    "bottle": 759,
+    "bowl": 699,
+    "cup": 475,
+    "fork": 1079,
+    "spoon": 991
+  },
+  "easy_neg_by_cat": {
+    "bottle": 61,
+    "bowl": 57,
+    "cup": 58,
+    "fork": 86,
+    "spoon": 86
+  },
+  "per_epoch": 5072,
+  "total_steps": 7960,
+  "positive_passes": 50.22,
+  "dropped": {
+    "drop_multi": 4307,
+    "drop_ambiguous": 6399
+  },
+  "selection": {
+    "own": {
+      "run": "v2_filtered_sam3_2k_s0",
+      "best_step": 5771,
+      "best_eval": 29,
+      "dev_presence_threshold": 0.05,
+      "dev_n": 770,
+      "dev_n_pos": 387,
+      "best": {
+        "step": 5771,
+        "eval": 29,
+        "l1": 0.051,
+        "giou": 0.2665,
+        "pres": 0.0802,
+        "attn": 0.018,
+        "own_box_iou": 0.352,
+        "own_acc": 0.6961,
+        "own_score": 0.5241,
+        "own_thr": 0.05,
+        "own_f1": 0.6995,
+        "selection": "own"
+      }
+    },
+    "human": {
+      "run": "v2_filtered_sam3_2k_s0_hdev",
+      "best_step": 5771,
+      "best_eval": 29,
+      "dev_presence_threshold": 0.05,
+      "dev_n": 938,
+      "dev_n_pos": 469,
+      "best": {
+        "step": 5771,
+        "eval": 29,
+        "l1": 0.051,
+        "giou": 0.2665,
+        "pres": 0.0802,
+        "attn": 0.018,
+        "own_box_iou": 0.352,
+        "own_acc": 0.6961,
+        "own_score": 0.5241,
+        "own_thr": 0.05,
+        "own_f1": 0.6995,
+        "human_box_iou": 0.3363,
+        "human_acc": 0.694,
+        "human_score": 0.5152,
+        "human_thr": 0.05,
+        "human_f1": 0.6907,
+        "selection": "human"
+      }
+    }
+  },
+  "head_params": 527366,
+  "train_time_s": 175.7,
+  "device": "cuda",
+  "args": {
+    "labels": [
+      "coco",
+      "sam3"
+    ],
+    "order": "filtered",
+    "sizes": [
+      2000
+    ],
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "tag": "",
+    "pos_thr": 0.5,
+    "neg_thr": 0.1,
+    "single_cut": 0.5,
+    "single_only": true,
+    "hard_neg": true,
+    "presence": "hard",
+    "attn_target": "box",
+    "total_steps": 7960,
+    "steps_mult": 1.0,
+    "eval_every": 199,
+    "d": 128,
+    "bs": 32,
+    "lr": 0.001,
+    "wd": 0.0001,
+    "w_box": 1.0,
+    "w_l1": 5.0,
+    "w_giou": 2.0,
+    "w_pres": 1.0,
+    "w_attn": 1.0,
+    "bank_store": "auto",
+    "dry_run": false
+  }
+}
