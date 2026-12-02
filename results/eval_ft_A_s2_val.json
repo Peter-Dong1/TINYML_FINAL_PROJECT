@@ -1,0 +1,183 @@
+{
+  "system": "ft:A_s2",
+  "checkpoint": "best",
+  "checkpoint_epoch": 70,
+  "split": "val",
+  "presence_threshold": 0.3,
+  "n_pairs": 1586,
+  "positives": {
+    "n": 793,
+    "e2e_mIoU": 0.3378,
+    "cond_mIoU": 0.3929,
+    "box_mIoU": 0.4366,
+    "box_acc@0.5": 0.4994,
+    "presence_recall": 0.6658
+  },
+  "presence": {
+    "precision": 0.7273,
+    "recall": 0.6658,
+    "f1": 0.6952,
+    "accuracy": 0.7081
+  },
+  "by_size": {
+    "small": {
+      "n": 267,
+      "e2e_mIoU": 0.1925,
+      "cond_mIoU": 0.2164,
+      "box_mIoU": 0.2252,
+      "box_acc@0.5": 0.2472,
+      "presence_recall": 0.5655
+    },
+    "medium": {
+      "n": 335,
+      "e2e_mIoU": 0.4061,
+      "cond_mIoU": 0.4698,
+      "box_mIoU": 0.4836,
+      "box_acc@0.5": 0.5612,
+      "presence_recall": 0.7134
+    },
+    "large": {
+      "n": 191,
+      "e2e_mIoU": 0.4209,
+      "cond_mIoU": 0.5049,
+      "box_mIoU": 0.6499,
+      "box_acc@0.5": 0.7435,
+      "presence_recall": 0.7225
+    },
+    "medium+large": {
+      "n": 526,
+      "e2e_mIoU": 0.4115,
+      "cond_mIoU": 0.4825,
+      "box_mIoU": 0.544,
+      "box_acc@0.5": 0.6274,
+      "presence_recall": 0.7167
+    }
+  },
+  "by_category": {
+    "bottle": {
+      "n": 177,
+      "e2e_mIoU": 0.4234,
+      "cond_mIoU": 0.4782,
+      "box_mIoU": 0.472,
+      "box_acc@0.5": 0.5424,
+      "presence_recall": 0.7571,
+      "presence_precision": 0.7204
+    },
+    "bowl": {
+      "n": 178,
+      "e2e_mIoU": 0.3207,
+      "cond_mIoU": 0.3617,
+      "box_mIoU": 0.4966,
+      "box_acc@0.5": 0.5674,
+      "presence_recall": 0.7022,
+      "presence_precision": 0.7143
+    },
+    "cup": {
+      "n": 215,
+      "e2e_mIoU": 0.4001,
+      "cond_mIoU": 0.4602,
+      "box_mIoU": 0.4547,
+      "box_acc@0.5": 0.5302,
+      "presence_recall": 0.6372,
+      "presence_precision": 0.6587
+    },
+    "fork": {
+      "n": 118,
+      "e2e_mIoU": 0.249,
+      "cond_mIoU": 0.3219,
+      "box_mIoU": 0.4012,
+      "box_acc@0.5": 0.4407,
+      "presence_recall": 0.5932,
+      "presence_precision": 0.8861
+    },
+    "spoon": {
+      "n": 105,
+      "e2e_mIoU": 0.1946,
+      "cond_mIoU": 0.2444,
+      "box_mIoU": 0.2782,
+      "box_acc@0.5": 0.3143,
+      "presence_recall": 0.5905,
+      "presence_precision": 0.7949
+    }
+  },
+  "efficiency": {
+    "decoder_params": 5281109,
+    "efficientvit_sam_params": 34792784,
+    "encoder_finetuned": false,
+    "text_encoder_params": 63428096,
+    "decoder_latency_ms_median": 4.156,
+    "device": "cuda"
+  },
+  "train_args": {
+    "labels": "sam3",
+    "epochs": 80,
+    "freeze_encoder": true,
+    "w_feat": 1.0,
+    "w_mask": 0.0,
+    "lr": 0.0002,
+    "enc_lr": 2e-05
+  },
+  "localization_vs_segmentation": {
+    "human_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.7905
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.7684
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.8017
+      }
+    },
+    "groundingdino_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.6283
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.4796
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.7038
+      }
+    },
+    "sam3_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.7081
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.6231
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.7512
+      }
+    },
+    "predicted_box": {
+      "all": {
+        "n": 793,
+        "mIoU": 0.3929
+      },
+      "small": {
+        "n": 267,
+        "mIoU": 0.2164
+      },
+      "medium+large": {
+        "n": 526,
+        "mIoU": 0.4825
+      }
+    }
+  },
+  "segmentation_preserved": {
+    "human_box_mIoU_finetuned_encoder": 0.7905,
+    "human_box_mIoU_original_encoder": 0.7905,
+    "note": "original-encoder value from results/final_ref/sanity_gt_box_val.json (full val)"
+  }
+}
