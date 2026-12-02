@@ -15,6 +15,8 @@ Resumable: labelled ranks are skipped; maps are flushed before their jsonl lines
 Usage:
     python scripts/distill_label.py --source coco --set dev
     python scripts/distill_label.py --source sam3 --set pool --limit 20000
+    python scripts/distill_label.py --source sam3 --set poolx   # extension, new files only (LABEL_MORE.md)
+    python scripts/distill_label.py --source sam3 --set pooly   # the rest of train2017 (LABEL_QUALITY.md)
 """
 
 import argparse
@@ -109,7 +111,7 @@ def coco_labeler(set_name):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True, choices=["sam3", "coco"])
-    ap.add_argument("--set", required=True, choices=["pool", "dev"])
+    ap.add_argument("--set", required=True, choices=["pool", "dev", "poolx", "pooly"])
     ap.add_argument("--limit", type=int, default=None, help="label only the first N images of the set")
     ap.add_argument("--max-inst", type=int, default=10)
     ap.add_argument("--min-inst-score", type=float, default=0.05)

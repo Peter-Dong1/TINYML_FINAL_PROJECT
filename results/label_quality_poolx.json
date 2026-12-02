@@ -1,0 +1,453 @@
+{
+ "set": "poolx",
+ "images_labelled": 50000,
+ "images_total": 50000,
+ "thr": 0.5,
+ "per_category": {
+  "bottle": {
+   "pairs_scored": 50000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 3272,
+   "sam3_positives": 4996,
+   "presence": {
+    "precision": 0.6157,
+    "recall": 0.9401,
+    "f1": 0.7441,
+    "tp": 3076,
+    "fp": 1920,
+    "fn": 196
+   },
+   "auroc": 0.9885,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 1463,
+     "mean": 0.801,
+     "median": 0.9035,
+     "ge50": 0.8968,
+     "ge75": 0.8298
+    },
+    "small": {
+     "n": 598,
+     "mean": 0.721,
+     "median": 0.8606,
+     "ge50": 0.8294,
+     "ge75": 0.7358
+    },
+    "medium": {
+     "n": 616,
+     "mean": 0.8412,
+     "median": 0.9146,
+     "ge50": 0.9383,
+     "ge75": 0.8782
+    },
+    "large": {
+     "n": 249,
+     "mean": 0.8941,
+     "median": 0.9493,
+     "ge50": 0.9558,
+     "ge75": 0.9357
+    },
+    "sam3_present_only": {
+     "n": 1324,
+     "mean": 0.8258,
+     "median": 0.908,
+     "ge50": 0.9207,
+     "ge75": 0.8618
+    }
+   },
+   "sam3_single_positives": 2294,
+   "sam3_single_frac_of_sam3_pos": 0.4592,
+   "sam3_single_agree_coco": 0.4106,
+   "sam3_single_coco_single": 969,
+   "sam3_single_coco_absent": 1228,
+   "sam3_single_coco_multi": 97,
+   "missed_coco_pos_by_size": {
+    "small": 120,
+    "medium": 60,
+    "large": 16
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 1805,
+    "cup": 55,
+    "vase": 41,
+    "toothbrush": 6,
+    "hair drier": 3,
+    "book": 3,
+    "wine glass": 2,
+    "cell phone": 1,
+    "remote": 1,
+    "baseball bat": 1,
+    "bowl": 1,
+    "skateboard": 1
+   }
+  },
+  "bowl": {
+   "pairs_scored": 50000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 2568,
+   "sam3_positives": 2979,
+   "presence": {
+    "precision": 0.721,
+    "recall": 0.8364,
+    "f1": 0.7745,
+    "tp": 2148,
+    "fp": 831,
+    "fn": 420
+   },
+   "auroc": 0.9877,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 1412,
+     "mean": 0.7634,
+     "median": 0.9164,
+     "ge50": 0.8343,
+     "ge75": 0.7677
+    },
+    "small": {
+     "n": 295,
+     "mean": 0.625,
+     "median": 0.8075,
+     "ge50": 0.7322,
+     "ge75": 0.6102
+    },
+    "medium": {
+     "n": 518,
+     "mean": 0.7263,
+     "median": 0.9032,
+     "ge50": 0.7992,
+     "ge75": 0.7432
+    },
+    "large": {
+     "n": 599,
+     "mean": 0.8636,
+     "median": 0.9574,
+     "ge50": 0.9149,
+     "ge75": 0.8664
+    },
+    "sam3_present_only": {
+     "n": 1101,
+     "mean": 0.8383,
+     "median": 0.9297,
+     "ge50": 0.9137,
+     "ge75": 0.851
+    }
+   },
+   "sam3_single_positives": 1635,
+   "sam3_single_frac_of_sam3_pos": 0.5488,
+   "sam3_single_agree_coco": 0.5095,
+   "sam3_single_coco_single": 881,
+   "sam3_single_coco_absent": 618,
+   "sam3_single_coco_multi": 136,
+   "missed_coco_pos_by_size": {
+    "small": 128,
+    "medium": 167,
+    "large": 125
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 671,
+    "cup": 59,
+    "sink": 42,
+    "dining table": 13,
+    "pizza": 10,
+    "frisbee": 8,
+    "cake": 6,
+    "vase": 4,
+    "cat": 2,
+    "potted plant": 2,
+    "sandwich": 2,
+    "hot dog": 2
+   }
+  },
+  "cup": {
+   "pairs_scored": 50000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 3387,
+   "sam3_positives": 4297,
+   "presence": {
+    "precision": 0.7107,
+    "recall": 0.9017,
+    "f1": 0.7949,
+    "tp": 3054,
+    "fp": 1243,
+    "fn": 333
+   },
+   "auroc": 0.9905,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 1726,
+     "mean": 0.8141,
+     "median": 0.9177,
+     "ge50": 0.898,
+     "ge75": 0.8413
+    },
+    "small": {
+     "n": 557,
+     "mean": 0.6903,
+     "median": 0.8616,
+     "ge50": 0.7953,
+     "ge75": 0.6912
+    },
+    "medium": {
+     "n": 706,
+     "mean": 0.848,
+     "median": 0.9194,
+     "ge50": 0.9334,
+     "ge75": 0.8895
+    },
+    "large": {
+     "n": 463,
+     "mean": 0.9114,
+     "median": 0.9511,
+     "ge50": 0.9676,
+     "ge75": 0.9482
+    },
+    "sam3_present_only": {
+     "n": 1485,
+     "mean": 0.8585,
+     "median": 0.9245,
+     "ge50": 0.9434,
+     "ge75": 0.8923
+    }
+   },
+   "sam3_single_positives": 2088,
+   "sam3_single_frac_of_sam3_pos": 0.4859,
+   "sam3_single_agree_coco": 0.5369,
+   "sam3_single_coco_single": 1145,
+   "sam3_single_coco_absent": 820,
+   "sam3_single_coco_multi": 123,
+   "missed_coco_pos_by_size": {
+    "small": 211,
+    "medium": 95,
+    "large": 27
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 1081,
+    "bowl": 73,
+    "wine glass": 38,
+    "vase": 25,
+    "bottle": 23,
+    "book": 1,
+    "cell phone": 1,
+    "cake": 1
+   }
+  },
+  "fork": {
+   "pairs_scored": 50000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 1173,
+   "sam3_positives": 1200,
+   "presence": {
+    "precision": 0.8517,
+    "recall": 0.8713,
+    "f1": 0.8614,
+    "tp": 1022,
+    "fp": 178,
+    "fn": 151
+   },
+   "auroc": 0.9978,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 787,
+     "mean": 0.7965,
+     "median": 0.9076,
+     "ge50": 0.8691,
+     "ge75": 0.8005
+    },
+    "small": {
+     "n": 290,
+     "mean": 0.6694,
+     "median": 0.8335,
+     "ge50": 0.7517,
+     "ge75": 0.6345
+    },
+    "medium": {
+     "n": 416,
+     "mean": 0.8634,
+     "median": 0.9263,
+     "ge50": 0.9327,
+     "ge75": 0.887
+    },
+    "large": {
+     "n": 81,
+     "mean": 0.9083,
+     "median": 0.9519,
+     "ge50": 0.963,
+     "ge75": 0.9506
+    },
+    "sam3_present_only": {
+     "n": 674,
+     "mean": 0.8538,
+     "median": 0.9189,
+     "ge50": 0.9288,
+     "ge75": 0.8694
+    }
+   },
+   "sam3_single_positives": 813,
+   "sam3_single_frac_of_sam3_pos": 0.6775,
+   "sam3_single_agree_coco": 0.6986,
+   "sam3_single_coco_single": 598,
+   "sam3_single_coco_absent": 154,
+   "sam3_single_coco_multi": 61,
+   "missed_coco_pos_by_size": {
+    "small": 108,
+    "medium": 39,
+    "large": 4
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 119,
+    "spoon": 46,
+    "knife": 10,
+    "toothbrush": 2,
+    "pizza": 1
+   }
+  },
+  "spoon": {
+   "pairs_scored": 50000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 1162,
+   "sam3_positives": 1297,
+   "presence": {
+    "precision": 0.707,
+    "recall": 0.7892,
+    "f1": 0.7458,
+    "tp": 917,
+    "fp": 380,
+    "fn": 245
+   },
+   "auroc": 0.9938,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 661,
+     "mean": 0.7468,
+     "median": 0.9098,
+     "ge50": 0.8079,
+     "ge75": 0.7413
+    },
+    "small": {
+     "n": 303,
+     "mean": 0.6202,
+     "median": 0.8384,
+     "ge50": 0.6865,
+     "ge75": 0.5908
+    },
+    "medium": {
+     "n": 295,
+     "mean": 0.845,
+     "median": 0.9296,
+     "ge50": 0.9051,
+     "ge75": 0.861
+    },
+    "large": {
+     "n": 63,
+     "mean": 0.8953,
+     "median": 0.9637,
+     "ge50": 0.9365,
+     "ge75": 0.9048
+    },
+    "sam3_present_only": {
+     "n": 524,
+     "mean": 0.8375,
+     "median": 0.9243,
+     "ge50": 0.9065,
+     "ge75": 0.8454
+    }
+   },
+   "sam3_single_positives": 806,
+   "sam3_single_frac_of_sam3_pos": 0.6214,
+   "sam3_single_agree_coco": 0.4913,
+   "sam3_single_coco_single": 419,
+   "sam3_single_coco_absent": 307,
+   "sam3_single_coco_multi": 80,
+   "missed_coco_pos_by_size": {
+    "small": 209,
+    "medium": 35,
+    "large": 1
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 243,
+    "fork": 89,
+    "knife": 28,
+    "toothbrush": 17,
+    "bowl": 2,
+    "baseball bat": 1
+   }
+  },
+  "all": {
+   "pairs_scored": 250000,
+   "crowd_only_ignored": 0,
+   "coco_positives": 11562,
+   "sam3_positives": 14769,
+   "presence": {
+    "precision": 0.6918,
+    "recall": 0.8837,
+    "f1": 0.776,
+    "tp": 10217,
+    "fp": 4552,
+    "fn": 1345
+   },
+   "auroc": 0.9914,
+   "top_box_iou_coco_single": {
+    "all": {
+     "n": 6049,
+     "mean": 0.7895,
+     "median": 0.9112,
+     "ge50": 0.8692,
+     "ge75": 0.8051
+    },
+    "small": {
+     "n": 2043,
+     "mean": 0.6765,
+     "median": 0.8503,
+     "ge50": 0.7739,
+     "ge75": 0.6696
+    },
+    "medium": {
+     "n": 2551,
+     "mean": 0.8238,
+     "median": 0.9174,
+     "ge50": 0.904,
+     "ge75": 0.8534
+    },
+    "large": {
+     "n": 1455,
+     "mean": 0.8879,
+     "median": 0.9533,
+     "ge50": 0.9423,
+     "ge75": 0.9107
+    },
+    "sam3_present_only": {
+     "n": 5108,
+     "mean": 0.8429,
+     "median": 0.9199,
+     "ge50": 0.9254,
+     "ge75": 0.8677
+    }
+   },
+   "sam3_single_positives": 7636,
+   "sam3_single_frac_of_sam3_pos": 0.517,
+   "sam3_single_agree_coco": 0.5055,
+   "sam3_single_coco_single": 4012,
+   "sam3_single_coco_absent": 3127,
+   "sam3_single_coco_multi": 497,
+   "missed_coco_pos_by_size": {
+    "small": 776,
+    "medium": 396,
+    "large": 173
+   },
+   "sam3_pos_coco_absent_best_coco_overlap": {
+    "(no COCO box, IoU<0.5)": 3919,
+    "cup": 114,
+    "fork": 91,
+    "bowl": 76,
+    "vase": 70,
+    "spoon": 46,
+    "sink": 42,
+    "wine glass": 40,
+    "knife": 38,
+    "toothbrush": 25,
+    "bottle": 23,
+    "dining table": 13
+   }
+  }
+ }
+}
