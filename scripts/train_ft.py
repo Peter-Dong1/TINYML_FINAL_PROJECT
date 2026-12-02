@@ -76,30 +76,57 @@ def clamp_box(b, L):
     return b if b[2] > b[0] and b[3] > b[1] else None
 
 
+def dedupe(boxes, thr):
+    """Greedy NMS on boxes already sorted by score: drop a box with IoU >= thr to a kept one."""
+    keep = []
+    for b in boxes:
+        if all(box_iou(b, k) < thr for k in keep):
+            keep.append(b)
+    return keep
+
+
 def build_train(args):
-    """List of image records {file_name, coco_split, width, height, image_id, pos: [q], neg: [q], ctx}."""
-    pool = Labels(args.labels, "pool")
-    imgs = {}
-    for im, rec in zip(pool.images, pool.recs):
-        L = max(im["width"], im["height"])
-        pos, neg = {}, {}
-        for c in CATS:
-            r = rec["cats"][c]
-            s, inst = r["score"], r["inst"]
-            if args.labels == "sam3":
-                s2 = inst[1][4] if len(inst) > 1 else 0.0
-                single = s >= args.pos_thr and s2 < args.second_max and len(inst) > 0
-            else:
-                single = len(inst) == 1
-            if single:
-                b = clamp_box(inst[0], L)
-                if b is not None:
-                    pos[c] = {"cat": c, "box": b, "pres": float(min(1.0, s)) if args.labels == "sam3" else 1.0}
-            elif s < args.neg_max:
-                neg[c] = {"cat": c, "box": None, "pres": 0.0}
-        ctx = any(rec["cats"][c]["score"] >= 0.5 for c in CATS)
-        imgs[im["image_id"]] = {**{k: im[k] for k in ("image_id", "file_name", "coco_split", "width", "height")},
-                                "pos": pos, "neg": neg, "ctx": ctx, "rank": im["rank"]}
+    """List of image records {file_name, coco_split, width, height, image_id, pos: [q], neg: [q], ctx}.
+    A query q = {cat, box (first target, normalised xyxy), boxes (all targets), pres, score}."""
+    imgs, pool_inst = {}, {}
+    multi = args.pos_mode == "multi"
+    per_set = {}
+    for set_name in args.pool_sets.split(","):
+        lab = Labels(args.labels, set_name)
+        n_pos0 = 0
+        for im, rec in zip(lab.images, lab.recs):
+            L = max(im["width"], im["height"])
+            pos, neg = {}, {}
+            for c in CATS:
+                r = rec["cats"][c]
+                s, inst = r["score"], r["inst"]
+                if set_name == "pool":
+                    pool_inst[(im["image_id"], c)] = inst
+                if args.labels == "sam3":
+                    s2 = inst[1][4] if len(inst) > 1 else 0.0
+                    ok = s >= args.pos_thr and len(inst) > 0 and (multi or s2 < args.second_max)
+                else:
+                    ok = len(inst) == 1 or (multi and len(inst) > 1)
+                if ok:
+                    if multi:
+                        raw = [i[:4] for i in inst if args.labels != "sam3" or i[4] >= args.multi_thr]
+                        bs = [b for b in (clamp_box(x, L) for x in dedupe(raw, args.dedupe_iou)) if b is not None]
+                        bs = bs[: args.max_targets]
+                    else:
+                        b = clamp_box(inst[0], L)
+                        bs = [b] if b is not None else []
+                    if bs:
+                        pos[c] = {"cat": c, "box": bs[0], "boxes": bs,
+                                  "pres": float(min(1.0, s)) if args.labels == "sam3" else 1.0}
+                elif s < args.neg_max:
+                    neg[c] = {"cat": c, "box": None, "pres": 0.0, "score": float(s)}
+            n_pos0 += len(pos)
+            ctx = any(rec["cats"][c]["score"] >= 0.5 for c in CATS)
+            assert im["image_id"] not in imgs, f"image {im['image_id']} in two pool sets"
+            imgs[im["image_id"]] = {**{k: im[k] for k in ("image_id", "file_name", "coco_split", "width", "height")},
+                                    "pos": pos, "neg": neg, "ctx": ctx, "set": set_name}
+        per_set[set_name] = {"images": len(lab.images), "positives": n_pos0}
+        del lab
     # curated train pairs override the pool labels of their (image, category)
     teacher = load_teacher_boxes("sam3", "train") if args.labels == "sam3" else None
     thr = json.loads((RESULTS / "teacher_sam3_dev.json").read_text())["chosen_threshold"]
@@ -110,25 +137,46 @@ def build_train(args):
         r["pos"].pop(c, None); r["neg"].pop(c, None)
         L = max(p["width"], p["height"])
         if p["label"] == 0:
-            r["neg"][c] = {"cat": c, "box": None, "pres": 0.0}
+            r["neg"][c] = {"cat": c, "box": None, "pres": 0.0, "score": 0.0}
             continue
         if teacher is not None:
             t = teacher[p["pair_id"]]
             if t["box_xyxy"] is None or (t["score"] or 0) < thr:
                 n_drop += 1
                 continue
-            b = clamp_box(t["box_xyxy"], L)
+            raw = t["box_xyxy"]
         else:
-            b = clamp_box(p["bbox_xyxy"], L)
+            raw = p["bbox_xyxy"]
+        b = clamp_box(raw, L)
         if b is not None:
-            r["pos"][c] = {"cat": c, "box": b, "pres": 1.0}
+            bs = [b]
+            if multi:   # the curated box first, then the other SAM 3 instances of the pool labels
+                extra = [i[:4] for i in pool_inst.get((p["image_id"], c), [])
+                         if args.labels != "sam3" or i[4] >= args.multi_thr]
+                bs = [x for x in (clamp_box(x, L) for x in dedupe([raw[:4]] + extra, args.dedupe_iou))
+                      if x is not None][: args.max_targets]
+            r["pos"][c] = {"cat": c, "box": b, "boxes": bs, "pres": 1.0}
     out = list(imgs.values())
     for r in out:
         r["pos"], r["neg"] = list(r["pos"].values()), list(r["neg"].values())
-    stats = {"images": len(out), "pos_images": sum(1 for r in out if r["pos"]),
+    ntg = [len(q["boxes"]) for r in out for q in r["pos"]]
+    stats = {"pool_sets": args.pool_sets, "pos_mode": args.pos_mode, "per_set": per_set,
+             "images": len(out), "pos_images": sum(1 for r in out if r["pos"]),
              "positives": sum(len(r["pos"]) for r in out), "negatives": sum(len(r["neg"]) for r in out),
+             "targets": int(sum(ntg)), "multi_target_positives": int(sum(n > 1 for n in ntg)),
              "curated_teacher_dropped": n_drop, "teacher_thr": thr}
     return out, stats
+
+
+def wsample(rng, lst, k, hard):
+    """k items without replacement; hard > 0 weights negatives by 1 + hard * SAM 3 score (hard negatives:
+    the category scored close to the negative threshold). hard == 0: uniform (original behaviour)."""
+    k = min(k, len(lst))
+    if hard <= 0 or k == 0:
+        return rng.sample(lst, k)
+    keys = [rng.random() ** (1.0 / (1.0 + hard * q.get("score", 0.0))) for q in lst]
+    order = sorted(range(len(lst)), key=lambda i: -keys[i])
+    return [lst[i] for i in order[:k]]
 
 
 def epoch_items(train, args, rng):
@@ -136,7 +184,7 @@ def epoch_items(train, args, rng):
     pos_imgs = [r for r in train if r["pos"]]
     for r in pos_imgs:
         ps = rng.sample(r["pos"], min(len(r["pos"]), args.max_pos))
-        ns = rng.sample(r["neg"], min(len(r["neg"]), len(ps)))
+        ns = wsample(rng, r["neg"], len(ps), args.hard_neg)
         items.append((r, ps + ns))
     neg_only = [r for r in train if not r["pos"] and r["neg"]]
     n = min(len(neg_only), int(args.neg_img_frac * len(pos_imgs)))
@@ -145,7 +193,7 @@ def epoch_items(train, args, rng):
         idx = np.random.default_rng(rng.randrange(1 << 30)).choice(len(neg_only), n, replace=False, p=w / w.sum())
         for i in idx:
             r = neg_only[i]
-            items.append((r, rng.sample(r["neg"], min(len(r["neg"]), args.max_pos))))
+            items.append((r, wsample(rng, r["neg"], args.max_pos, args.hard_neg)))
     rng.shuffle(items)
     return items
 
@@ -176,25 +224,33 @@ class TrainSet(Dataset):
         x, rh, rw = preprocess(img, long_side=int(round(512 * s)))
         s_eff = max(rh, rw) / 512                      # boxes are normalised by the long side
         wn = rw / 512
-        boxes, pres, pos, cats = [], [], [], []
+        K = max([len(q.get("boxes") or [q["box"]]) for q in qs if q["box"] is not None] or [1])
+        boxes, tmask, pres, pos, cats = [], [], [], [], []
         for q in qs:
-            b = q["box"]
-            if b is not None:
+            bs = (q.get("boxes") or [q["box"]]) if q["box"] is not None else []
+            row = []
+            for b in bs:
                 b = [v * s_eff for v in b]
                 if flip:
                     b = [wn - b[2], b[1], wn - b[0], b[3]]
-            boxes.append(b if b is not None else [0.0] * 4)
-            pos.append(b is not None); pres.append(q["pres"]); cats.append(CATS.index(q["cat"]))
+                row.append(b)
+            tmask.append([True] * len(row) + [False] * (K - len(row)))
+            boxes.append(row + [[0.0] * 4] * (K - len(row)))
+            pos.append(q["box"] is not None); pres.append(q["pres"]); cats.append(CATS.index(q["cat"]))
         return x, torch.tensor([rh, rw], dtype=torch.float32), torch.tensor(boxes), torch.tensor(pres), \
-            torch.tensor(pos), torch.tensor(cats)
+            torch.tensor(pos), torch.tensor(cats), torch.tensor(tmask, dtype=torch.uint8)
 
 
 def collate(batch):
+    """boxes (E,K,4) and target mask (E,K), K = most targets of any query in the batch (valid first)."""
     xs = torch.stack([b[0] for b in batch])
     idx = torch.cat([torch.full((len(b[2]),), i, dtype=torch.long) for i, b in enumerate(batch)])
     hw = torch.stack([b[1] for b in batch])[idx]
-    return xs, idx, hw, torch.cat([b[2] for b in batch]), torch.cat([b[3] for b in batch]), \
-        torch.cat([b[4] for b in batch]), torch.cat([b[5] for b in batch])
+    K = max(b[2].shape[1] for b in batch)
+    boxes = torch.cat([F.pad(b[2], (0, 0, 0, K - b[2].shape[1])) for b in batch])
+    tmask = torch.cat([F.pad(b[6], (0, K - b[6].shape[1])) for b in batch]).bool()
+    return xs, idx, hw, boxes, torch.cat([b[3] for b in batch]), \
+        torch.cat([b[4] for b in batch]), torch.cat([b[5] for b in batch]), tmask
 
 
 # ---------------------------------------------------------------- dev evaluation
@@ -298,6 +354,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--max-steps", type=int, default=0, help="stop after this many steps (smoke tests)")
+    ap.add_argument("--target-steps", type=int, default=0,
+                    help="if > 0: --epochs = round(target / steps per epoch) (the epoch size depends on the data)")
+    ap.add_argument("--n-evals", type=int, default=0, help="if > 0: --eval-every = max(1, epochs // n)")
     ap.add_argument("--max-hours", type=float, default=0, help="save last.pt and exit 0 after this long")
     ap.add_argument("--bs", type=int, default=16, help="images per batch")
     ap.add_argument("--max-pos", type=int, default=2, help="positive queries per image per epoch")
@@ -305,6 +364,16 @@ def main():
     ap.add_argument("--pos-thr", type=float, default=0.5)
     ap.add_argument("--second-max", type=float, default=0.3)
     ap.add_argument("--neg-max", type=float, default=0.1)
+    ap.add_argument("--pool-sets", default="pool", help="comma-separated label sets, e.g. pool,poolx,pooly")
+    ap.add_argument("--pos-mode", default="single", choices=["single", "multi"],
+                    help="single: single-instance positives (top >= pos-thr, 2nd < second-max), one target; "
+                         "multi: every positive (top >= pos-thr) with all instances >= multi-thr as targets, "
+                         "each matched to a distinct query")
+    ap.add_argument("--multi-thr", type=float, default=0.5)
+    ap.add_argument("--dedupe-iou", type=float, default=0.8)
+    ap.add_argument("--max-targets", type=int, default=10, help="cap on targets per query-set (<= --queries)")
+    ap.add_argument("--hard-neg", type=float, default=0.0,
+                    help="negative sampling weight 1 + hard * SAM 3 score (0 = uniform, as run A)")
     ap.add_argument("--no-aug", dest="aug", action="store_false")
     ap.add_argument("--min-scale", type=float, default=0.7)
     ap.add_argument("--freeze-encoder", action="store_true", help="run A: frozen encoder")
@@ -342,6 +411,7 @@ def main():
     ap.add_argument("--eval-at-start", action="store_true", help="dev eval before training (logged as epoch 0)")
     ap.add_argument("--dev-images", type=int, default=0, help="limit dev images (smoke tests)")
     args = ap.parse_args()
+    args.max_targets = min(args.max_targets, args.queries)
 
     run_dir = RUNS / args.name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -391,6 +461,10 @@ def main():
     rng0 = random.Random(args.seed)
     n_per_epoch = len(epoch_items(train, args, random.Random(0)))
     steps_per_epoch = math.ceil(n_per_epoch / args.bs)
+    if args.target_steps:
+        args.epochs = max(1, round(args.target_steps / steps_per_epoch))
+    if args.n_evals:
+        args.eval_every = max(1, args.epochs // args.n_evals)
     total = args.epochs * steps_per_epoch
     groups = [{"params": dec.parameters(), "lr": args.lr}]
     lambdas = [lr_lambda_factory(total, args.warmup)]
@@ -439,10 +513,12 @@ def main():
             enc.train(); set_bn_eval(enc)
         sums, nb, t_ep, t_data = defaultdict(float), 0, time.time(), 0.0
         t_last = time.time()
-        for xs, idx, hw, box, pres, pos, cat in loader:
+        for xs, idx, hw, boxes, pres, pos, cat, tmask in loader:
             t_data += time.time() - t_last
             xs, idx, hw = xs.to(dev, non_blocking=True), idx.to(dev), hw.to(dev)
-            box, pres, pos, cat = box.to(dev), pres.to(dev), pos.to(dev), cat.to(dev)
+            boxes, tmask = boxes.to(dev), tmask.to(dev)
+            box = boxes[:, 0]
+            pres, pos, cat = pres.to(dev), pos.to(dev), cat.to(dev)
             # encoder path once the decoder-only warm start is over (also with --enc-lr 0: control run)
             enc_on = train_enc and step >= freeze
             with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -455,7 +531,7 @@ def main():
                         f, s1 = encode_parts(enc, xs)
                     f0 = f
                 out = dec(f, s1, text_emb[cat], idx, hw)
-                loss, parts, matched = decoder_losses(out, box, pos, pres, w)
+                loss, parts, matched = decoder_losses(out, boxes, pos, pres, w, tgt_mask=tmask)
                 if enc_on:
                     ff, f0f = f.float(), f0.float()
                     l_mse = F.mse_loss(ff, f0f)

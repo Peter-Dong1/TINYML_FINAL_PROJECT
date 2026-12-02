@@ -279,33 +279,66 @@ class GroundingDecoder(nn.Module):
 
 # ---------------------------------------------------------------- losses
 
-def decoder_losses(out, tgt_box, pos, presence_target, w):
-    """tgt_box (E,4) xyxy (zeros for negatives), pos (E,) bool, presence_target (E,) in [0,1].
-    w: dict of weights (l1, giou, cls, pres, prop). Returns total, parts, matched index (E,) of last layer."""
+def _match(bp, tp, tm, sp, w):
+    """One-to-one min-cost matching of queries to targets for each positive query-set.
+    bp (P,Q,4) predicted boxes, tp (P,K,4) targets, tm (P,K) target mask, sp (P,Q) logits.
+    Cost = l1 * L1 - giou * GIoU - cls * sigmoid(score) (DETR). With one target per set this is the argmin
+    over queries (identical to the original single-target matching); otherwise Hungarian per set.
+    Returns (pi, qi, ki) index tensors of the matched (set, query, target) triples."""
+    P, Q, _ = bp.shape
+    K = tp.shape[1]
+    with torch.no_grad():
+        bq = bp[:, :, None].expand(-1, -1, K, -1)
+        tk = tp[:, None].expand(-1, Q, -1, -1)
+        giou, _ = pairwise_giou(bq.reshape(P, Q * K, 4), tk.reshape(P, Q * K, 4))
+        cost = (w["l1"] * (bq - tk).abs().sum(-1) - w["giou"] * giou.reshape(P, Q, K)
+                - w["cls"] * sp.sigmoid()[:, :, None])
+        if K == 1:
+            m = cost[:, :, 0].argmin(-1)
+            ar = torch.arange(P, device=bp.device)
+            return ar, m, torch.zeros_like(m)
+        from scipy.optimize import linear_sum_assignment
+        cost = cost.float().cpu().numpy()
+        nk = tm.sum(1).cpu().tolist()
+        pi, qi, ki = [], [], []
+        for e in range(P):
+            n = int(nk[e])
+            r, c = linear_sum_assignment(cost[e, :, :n])
+            pi += [e] * len(r); qi += r.tolist(); ki += c.tolist()
+        t = lambda v: torch.tensor(v, dtype=torch.long, device=bp.device)
+        return t(pi), t(qi), t(ki)
+
+
+def decoder_losses(out, tgt_box, pos, presence_target, w, tgt_mask=None):
+    """tgt_box (E,4) xyxy (zeros for negatives) -- or (E,K,4) with tgt_mask (E,K) for several target
+    instances per query-set (each matched to a distinct query, Hungarian over L1+GIoU+cls); pos (E,) bool,
+    presence_target (E,) in [0,1]. w: dict of weights (l1, giou, cls, pres, prop).
+    Returns total, parts, matched index (E,) of last layer (query matched to the first target)."""
     dev = tgt_box.device
+    if tgt_box.dim() == 2:
+        tgt_box, tgt_mask = tgt_box[:, None], pos[:, None].clone()
+    tgt_mask = tgt_mask & pos[:, None]
     L, E, Q, _ = out["boxes"].shape
-    n_pos = max(1, int(pos.sum()))
+    n_tgt = max(1, int(tgt_mask.sum()))
     parts = {}
     total = torch.zeros((), device=dev)
     matched_last = torch.zeros(E, dtype=torch.long, device=dev)
+    pidx = pos.nonzero().squeeze(1)
     for k in range(L):
         b, s = out["boxes"][k], out["scores"][k]
         target_cls = torch.zeros_like(s)
         l_l1 = l_giou = torch.zeros((), device=dev)
         if pos.any():
-            bp, tp, sp = b[pos], tgt_box[pos][:, None].expand(-1, Q, -1), s[pos]
-            with torch.no_grad():
-                giou, _ = pairwise_giou(bp, tp)
-                cost = w["l1"] * (bp - tp).abs().sum(-1) - w["giou"] * giou - w["cls"] * sp.sigmoid()
-                m = cost.argmin(-1)
-            ar = torch.arange(len(m), device=dev)
-            mb = bp[ar, m]
-            l_l1 = (mb - tgt_box[pos]).abs().sum(-1).mean()
-            l_giou = generalized_box_iou_loss(mb, tgt_box[pos], reduction="mean")
-            tc = target_cls[pos]; tc[ar, m] = 1.0; target_cls[pos] = tc
+            tp, tm = tgt_box[pos], tgt_mask[pos]
+            pi, qi, ki = _match(b[pos], tp, tm, s[pos], w)
+            mb, mt = b[pidx[pi], qi], tp[pi, ki]
+            l_l1 = (mb - mt).abs().sum(-1).mean()
+            l_giou = generalized_box_iou_loss(mb, mt, reduction="mean")
+            target_cls[pidx[pi], qi] = 1.0
             if k == L - 1:
-                matched_last[pos] = m
-        l_cls = sigmoid_focal_loss(s, target_cls, reduction="sum") / n_pos
+                first = ki == 0
+                matched_last[pidx[pi[first]]] = qi[first]
+        l_cls = sigmoid_focal_loss(s, target_cls, reduction="sum") / n_tgt
         total = total + w["l1"] * l_l1 + w["giou"] * l_giou + w["cls"] * l_cls
         if k == L - 1:
             parts.update({"l1": l_l1.item(), "giou": l_giou.item(), "cls": l_cls.item()})
@@ -313,24 +346,33 @@ def decoder_losses(out, tgt_box, pos, presence_target, w):
     total = total + w["pres"] * l_pres
     parts["pres"] = l_pres.item()
 
-    # proposal (encoder-output) losses on level-0 cells: cells whose centre lies in the target box
+    # proposal (encoder-output) losses on level-0 cells: cells whose centre lies in a target box (each
+    # target's centre cell always counts); a cell inside several targets regresses the smallest one
     pl, pb, valid = out["prop_logit"].float(), out["prop_boxes"], out["valid0"]
     g = int(round(math.sqrt(pl.shape[1])))
+    K = tgt_box.shape[1]
+    tb = tgt_box.reshape(E * K, 4)
     c = (torch.arange(g, device=dev) + 0.5) / g
-    inx = (c[None] >= tgt_box[:, 0:1]) & (c[None] <= tgt_box[:, 2:3])
-    iny = (c[None] >= tgt_box[:, 1:2]) & (c[None] <= tgt_box[:, 3:4])
-    cxi = ((tgt_box[:, 0] + tgt_box[:, 2]) / 2 * g).long().clamp(0, g - 1)
-    cyi = ((tgt_box[:, 1] + tgt_box[:, 3]) / 2 * g).long().clamp(0, g - 1)
-    ar = torch.arange(E, device=dev)
+    inx = (c[None] >= tb[:, 0:1]) & (c[None] <= tb[:, 2:3])
+    iny = (c[None] >= tb[:, 1:2]) & (c[None] <= tb[:, 3:4])
+    cxi = ((tb[:, 0] + tb[:, 2]) / 2 * g).long().clamp(0, g - 1)
+    cyi = ((tb[:, 1] + tb[:, 3]) / 2 * g).long().clamp(0, g - 1)
+    ar = torch.arange(E * K, device=dev)
     inside = iny[:, :, None] & inx[:, None, :]
     inside[ar, cyi, cxi] = True
-    inside = (inside.flatten(1) & pos[:, None] & valid)
+    inside = inside.flatten(1).reshape(E, K, g * g) & tgt_mask[:, :, None] & valid[:, None]
+    if K == 1:
+        which = torch.zeros(E, g * g, dtype=torch.long, device=dev)
+    else:
+        area = ((tgt_box[..., 2] - tgt_box[..., 0]) * (tgt_box[..., 3] - tgt_box[..., 1]))[:, :, None]
+        which = torch.where(inside, area.expand(-1, -1, g * g), torch.full_like(area, float("inf")).expand(-1, -1, g * g)).argmin(1)
+    inside = inside.any(1)
     l_pcls = (sigmoid_focal_loss(pl, inside.float(), reduction="none") * valid).sum() / max(1, int(inside.sum()))
     l_pbox = torch.zeros((), device=dev)
     if inside.any():
         ei = inside.nonzero()
         pbx = pb[ei[:, 0], ei[:, 1]]
-        tbx = tgt_box[ei[:, 0]]
+        tbx = tgt_box[ei[:, 0], which[ei[:, 0], ei[:, 1]]]
         l_pbox = w["l1"] * (pbx - tbx).abs().sum(-1).mean() + w["giou"] * generalized_box_iou_loss(pbx, tbx, reduction="mean")
     total = total + w["prop"] * (l_pcls + l_pbox)
     parts.update({"prop_cls": l_pcls.item(), "prop_box": l_pbox.item()})

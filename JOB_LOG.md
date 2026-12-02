@@ -59,3 +59,25 @@ Resumable: resubmit the same command, or chain it with `--dependency=afterany:<i
 - Preemptable churn: ft-Aseeds (31156056) was preempted at 00:43 and ft-Aabl (31156058) at 00:55. Both requeue and resume from last.pt.
 - A labelling-expansion agent is adding "pooly" (the remaining train2017 images, ≤10 GB download) plus a label-quality report against COCO (branch label-more).
 - **31155892 ft-sweep and 31157542 ft-sweep2 (chained follow-up, afterany 31155892): cancelled by the coordinator at 00:55** (the user dropped encoder fine-tuning). Six of the 10 sweep runs finished (ctrl, 1e-6, 3e-6, 1e-5, 1e-5 joint, 1e-6 last stage); run 7 (1e-5 nmse) was killed in its first epoch. Partial results and resume commands are in SWEEP.md. Nothing resubmitted; 31150574 stays held.
+
+### label-more agent (pooly + label quality), 2026-12-01
+| job | partition | what | command (from ~/TINYML_FINAL_PROJECT_label) |
+|---|---|---|---|
+| 31158365 | mit_normal (CPU, -c 4, 8G) | dl-pooly: build data/distill/pooly.jsonl (all train2017 after pool+poolx, ≤10 GB) + download + verify | `sbatch slurm/download_pooly.sbatch` |
+| 31158366 | mit_preemptable (-G 1, --requeue, 12h) | label-pooly: SAM 3 labels for pooly (resumable), afterok:31158365 | `sbatch --dependency=afterok:31158365 --export=ALL,SET=pooly slurm/label_set.sbatch` |
+| 31158487 | mit_normal (CPU, -c 4, 16G) | label-quality: SAM 3 vs COCO on pool (full) + poolx (labelled part so far) | `sbatch --export=ALL,SETS="pool poolx",FIG=pool slurm/label_quality.sbatch` |
+| 31158508 | mit_normal (CPU) | label-quality on full poolx, afterok:31155983 | `sbatch --dependency=afterok:31155983 --export=ALL,SETS="poolx" slurm/label_quality.sbatch` |
+| 31158509 | mit_normal (CPU) | label-quality on full pooly, afterok:31158366 | `sbatch --dependency=afterok:31158366 --export=ALL,SETS="pooly" slurm/label_quality.sbatch` |
+| 31192821 | mit_normal_gpu (L40S, -c 8, 48G, 0:45) | adapter-bench (branch sam3-adapter, ~/TINYML_FINAL_PROJECT_adapter): label-free thresholds for run main (--reuse-rows) + end-to-end latency -> results/benchmark_adapter_cuda_l40s.json | `sbatch slurm/adapter_bench.sbatch` |
+| 31192822 | mit_normal_gpu (L40S, -c 16, 96G, 6h) | adapter-full job 1/2: init from main/last.pt, pool+poolx+pooly, lr 3e-4 cosine over 10.8 h, stop 5.6 h, intermediate val eval (eval_adapter_full_job1_val.json) | `sbatch --export=ALL,PHASE=1 slurm/adapter_full.sbatch` |
+| 31192823 | mit_normal_gpu (L40S, -c 16, 96G, 6h) | adapter-full job 2/2 (resume), final val evals last/best/best_human, afterany:31192822 | `sbatch --export=ALL,PHASE=final --dependency=afterany:31192822 slurm/adapter_full.sbatch` |
+
+## Scale-up of run A (scale-up agent, 2026-12-01; branch finetune; pool+poolx+pooly = 117,987 SAM 3-labelled images)
+Common args: `--pool-sets pool,poolx,pooly --hard-neg 10 --target-steps 55000 --n-evals 20` (A used 22,080 steps). Partition: mit_preemptable (`-G 1 --requeue -c 16 --mem 64G`). Resumable from last.pt: resubmit the same command.
+| job | what | command (from ~/TINYML_FINAL_PROJECT_finetune) |
+|---|---|---|
+| 31193724 | ft-ut: loss unit test + 60-step multi-mode smoke (40 min) | `sbatch -p mit_preemptable -G 1 --requeue -c 16 --mem 64G -t 00:40:00 --job-name=ft-ut outputs/tmp/ut.sbatch` |
+| 31193731 | A_big_single (mode a, seed 0) train + val eval | `sbatch -p mit_preemptable -G 1 --requeue -c 16 --mem 64G -t 24:00:00 --job-name=ft-Abig-single --export=ALL,MAX_HOURS=23,RUNS="A_big_single\|<common> --pos-mode single" slurm/ft_multi.sbatch` |
+| 31193742 | A_big_multi (mode b, seed 0) train + val eval | same with `RUNS="A_big_multi\|<common> --pos-mode multi"`, `--job-name=ft-Abig-multi` |
+- **31193742 ft-Abig-multi: cancelled while queued on preemptable and resubmitted on mit_normal_gpu (L40S)** by the coordinator, at the user's request, to use the free L40S slot. Same RUNS/args, MAX_HOURS=5.5, -t 6:00:00. New job ID on the next line.
+  - new job: 31194432 (mit_normal_gpu)

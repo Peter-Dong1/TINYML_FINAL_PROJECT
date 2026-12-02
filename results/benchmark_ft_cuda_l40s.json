@@ -1,0 +1,41 @@
+{
+  "device": "cuda",
+  "machine": "x86_64",
+  "torch": "2.10.0+cu128",
+  "n_queries": 100,
+  "batch": 1,
+  "precision": "fp32",
+  "protocol": "scripts/benchmark.py (final): val positives, 5 warm-up, cuda-synced wall time per query, median/p90",
+  "systems": {
+    "ft_decoder": {
+      "median_ms": 11.73,
+      "p90_ms": 12.3,
+      "peak_mem_gb": 0.282,
+      "params_total": 40073893,
+      "params_added_by_decoder": 5281109,
+      "run": "A",
+      "encoder_finetuned": false,
+      "use_hr": true,
+      "text_encoder_params_offline": 63428096,
+      "text_encoder_ms_per_new_category_cpu": 14.56,
+      "precision": "fp32",
+      "breakdown_median_ms": {
+        "encoder": 6.02,
+        "grounding_decoder": 3.39,
+        "prompt_enc+mask_decoder": 1.95
+      }
+    },
+    "old_head_same_process": {
+      "median_ms": 9.09,
+      "p90_ms": 9.49,
+      "peak_mem_gb": 1.138,
+      "params_total": 35320150,
+      "params_added_by_head": 527366,
+      "checkpoint": "/home/pdong/TINYML_FINAL_PROJECT_final/outputs/runs/sam3/head.pt",
+      "precision": "fp32",
+      "note": "encoder runs with the stage1 forward hook of FTSystem attached (negligible)"
+    }
+  },
+  "gpu": "NVIDIA L40S",
+  "note": "peak_mem_gb includes resident weights (EViT-SAM L0 + decoder/head); reference: results/final_ref/benchmark_cuda.json (old head 9.54 ms median on L40S)"
+}

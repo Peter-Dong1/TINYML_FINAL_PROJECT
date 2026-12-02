@@ -6,7 +6,7 @@ The head's frame: EfficientViT-SAM resizes the long side to 512 (int(+0.5) round
 built by resizing an HxW (or SAM 3 square-frame) mask to that resized size, padding, and 8x8
 average pooling, so map[i, j] = fraction of cell (i, j) covered (x instance score for SAM 3).
 
-Files, for source in {sam3, coco} and set in {pool, dev}:
+Files, for source in {sam3, coco} and set in {pool, dev, poolx, pooly}:
     data/distill/{source}_{set}.jsonl      one line per image, in set order:
         {"image_id", "rank", "cats": {cat: {"score": float, "inst": [[x0, y0, x1, y1, score], ...]}}}
         boxes in original pixels, instances sorted by score (desc)
@@ -56,22 +56,28 @@ def load_images(set_name: str) -> list[dict]:
         return [json.loads(line) for line in f]
 
 
-def read_done(jsonl_path) -> dict[int, dict]:
-    """Records by rank. A truncated last line (killed mid-write) is dropped and the file rewritten."""
+def read_done(jsonl_path, repair: bool = True) -> dict[int, dict]:
+    """Records by rank. A truncated last line (killed mid-write) is dropped. With repair=True (the
+    labeler, before it appends) the file is rewritten without it, and a missing final newline is
+    restored, so the next append starts on a fresh line. Readers of a set that may still be being
+    labelled must pass repair=False: they never write, and a half-written last line is just skipped."""
     if not jsonl_path.exists():
         return {}
-    lines = jsonl_path.read_text().splitlines()
-    recs, good = {}, []
+    text = jsonl_path.read_text()
+    lines = text.splitlines()
+    recs, good, dirty = {}, [], bool(text) and not text.endswith("\n")
     for i, line in enumerate(lines):
         try:
             r = json.loads(line)
         except json.JSONDecodeError:
             if i == len(lines) - 1:
-                jsonl_path.write_text("".join(g + "\n" for g in good))
+                dirty = True
                 break
             raise RuntimeError(f"{jsonl_path}: corrupt line {i + 1} (not the last one)")
         recs[r["rank"]] = r
         good.append(line)
+    if dirty and repair:
+        jsonl_path.write_text("".join(g + "\n" for g in good))
     return recs
 
 
@@ -82,7 +88,7 @@ class Labels:
         jp, mp = paths(source, set_name)
         if not jp.exists() or not mp.exists():
             raise FileNotFoundError(f"{jp} / {mp} missing: run scripts/distill_label.py --source {source} --set {set_name}")
-        recs = read_done(jp)
+        recs = read_done(jp, repair=False)
         images = load_images(set_name)
         n = len(images) if n is None else n
         missing = [r for r in range(n) if r not in recs]

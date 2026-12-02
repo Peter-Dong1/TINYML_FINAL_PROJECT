@@ -48,6 +48,7 @@ Submitted 2026-11-30 ~23:55 EST:
 ```
 sbatch --job-name=ft-A --export=ALL,RUN=A,TRAIN_ARGS="--epochs 80 --eval-every 2 --freeze-encoder" slurm/ft.sbatch          # 31150610
 sbatch --job-name=ft-B --export=ALL,RUN=B,TRAIN_ARGS="--epochs 80 --eval-every 2 --w-feat 20 --enc-lr 1e-5" slurm/ft.sbatch # 31150611
+sbatch --job-name=ft-B2 --export=ALL,RUN=B2,TRAIN_ARGS="--epochs 80 --eval-every 2 --w-feat 100 --enc-lr 1e-5 --w-mask 1.0" slurm/ft.sbatch # hedge: stronger feature preservation + mask loss, in case B degrades segmentation
 (same B command with --dependency=afterany:31150611)                                                                       # 31150612
 ```
 Expected: ~60 img/s for B on L40S (smoke), 277 steps/epoch -> ~75 s train + ~25 s dev eval per 2 epochs,
