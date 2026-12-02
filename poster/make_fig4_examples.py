@@ -1,8 +1,8 @@
-"""Poster Fig. 4: SAM 3 vs our ② decoder on the same val images (3 successes + 1 small-object failure).
+"""Poster Fig. 4: human box vs Grounding DINO vs our Large head (B) on the same val images.
 
 Both rows use the same frozen EfficientViT-SAM mask decoder; only the box differs:
   top    = SAM 3's box   (the "SAM 3 -> EViT-SAM" system, 0.633 mIoU, 75.7 ms)
-  bottom = ② decoder's box (run A_big_single, seed 0, 118K images, 11.7 ms)
+  bottom = Large head's box (B; experiments/02_detr_decoder run A_big_single, seed 0, 118K images, 11.7 ms)
 Boxes come from cached files, so no detector is re-run:
   data/teacher_boxes/sam3_val.jsonl and outputs/eval/ft_A_big_single_val_per_pair.jsonl (evaluate_ft.py).
 
@@ -38,7 +38,7 @@ ROW_DEFS = {
     "human": ("Human box\n(upper bound)", "#2f9e5f"),
     "gdino": ("Grounding\nDINO\n58.2 ms", "#5b6ee1"),
     "sam3": ("SAM 3\n(teacher)\n75.7 ms", "#8e5bd6"),
-    "ours": ("② Decoder\n(ours)\n11.7 ms", ORANGE),
+    "ours": ("Large head\n(ours)\n11.7 ms", ORANGE),
 }
 
 plt.rcParams.update({"font.family": ["Arial", "Liberation Sans", "DejaVu Sans"]})
@@ -69,7 +69,7 @@ def pick(rows, s3, pairs, seed=0):
     miss = [r for r in pos if not r["present"] and r["size"] == "small" and r["category"] not in used_cat
             and r["pair_id"].split("-")[1] not in used_img]
     r = random.Random(seed).choice(sorted(miss, key=lambda r: r["pair_id"]))
-    r["_tag"] = f"typical miss ({sum(v == 0 for v in vals) / len(vals):.0%} of cases)"
+    r["_tag"] = f"typical miss ({sum(v == 0 for v in vals) / len(vals):.0%} of all objects score 0)"
     out.append(r)
     return out
 
@@ -159,9 +159,11 @@ def main():
                         color=color if key == "ours" else DARK, fontweight="bold")
     fig.text(0.135, 0.5 / FH, "Fill + outline = predicted mask   ·   dashed box = model's box   ·   white dashes = human mask",
              fontsize=13.5, color=INK2, va="bottom")
-    fig.text(0.135, 0.12 / FH, "Not cherry-picked: columns sit at fixed percentiles of our decoder's mask IoU over all 793 "
+    fig.text(0.135, 0.12 / FH, "Not cherry-picked: columns sit at fixed percentiles of the Large head's mask IoU over all 793 "
              "val objects; the last is a random typical miss.", fontsize=13.5, color=INK2, va="bottom")
     out = REPO / "poster" / "figures" / args.out
+    # The poster (v9) uses a crop of this image without the row labels and footer:
+    # run `python poster/make_figures.py` afterwards to write fig4_example_masks_grid.png.
     for ext in ("png", "pdf"):
         fig.savefig(out.with_suffix(f".{ext}"), dpi=250)
     plt.close(fig)

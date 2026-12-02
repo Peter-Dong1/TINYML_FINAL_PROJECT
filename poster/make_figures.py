@@ -1,18 +1,24 @@
-"""Make every figure on the poster.
+"""Make every chart on the poster (draft v9).
 
-    python poster/make_figures.py            # from the repo root; needs only matplotlib + pillow
+    python poster/make_figures.py            # from the repo root; needs matplotlib + pillow (+ qrcode for the QR)
 
-Writes PNG (300 dpi, for the poster) and PDF (vector) files to poster/figures/.
+Writes PNG (300 dpi, what the poster uses) and PDF (vector) files to poster/figures/.
 
-To change a number, edit the NUMBERS block below and re-run. Percentages ("64% of SAM 3"),
-speedups and labels are computed from it, so nothing else needs editing.
+To change a number, edit the NUMBERS block below and re-run. Percentages ("64% of SAM 3"), speedups,
+gaps ("+0.022", "5x faster") and labels are computed from it, so nothing else needs editing.
 Figure sizes are in inches and match the slots on the 48" x 42" poster, so fonts print at the right size.
+
+Fig. 4 (example masks) needs the GPU and the cached boxes, so it has its own script:
+make_fig4_examples.py renders the photo grid, and fig4_grid() below crops off its baked-in row labels
+and footer (the poster has those as editable text).
 """
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Rectangle
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
@@ -27,48 +33,44 @@ OUT = HERE / "figures"
 NUMBERS = {
     # name: mask mIoU, latency (ms), total params (M), seeds
     # source: experiments/01_grounding_head/results/seed_summary.json, benchmark_cuda.json
-    "tiny_head":    dict(miou=0.251, std=0.006, ms=9.1,  params=35.3,  seeds=3),
+    "small_head":   dict(miou=0.251, std=0.006, ms=9.1,  params=35.3,  seeds=3),   # A on the poster
     # source: experiments/02_detr_decoder/results/ft_summary.md (run "A"), benchmark_ft_cuda_l40s.json
-    "decoder_20k":  dict(miou=0.339, std=0.005, ms=11.7, params=40.1,  seeds=3),
-    "decoder_118k": dict(miou=0.403, std=None,  ms=11.7, params=40.1,  seeds=1),   # run "A_big_single"
+    "large_20k":    dict(miou=0.339, std=0.005, ms=11.7, params=40.1,  seeds=3),   # B, 20K images
+    "large_118k":   dict(miou=0.403, std=None,  ms=11.7, params=40.1,  seeds=1),   # B, run "A_big_single"
     # source: experiments/03_sam3_adapter/results/eval_adapter_main_val.json, benchmark_adapter_cuda_l40s.json (bf16)
-    # TODO: update when the 118K adapter run finishes (team doc: intermediate val 0.423)
-    "adapter":      dict(miou=0.425, std=None,  ms=28.0, params=69.9,  seeds=1),
+    "adapter":      dict(miou=0.425, std=None,  ms=28.0, params=69.9,  seeds=1),   # C
     # source: experiments/01_grounding_head/results/benchmark_cuda.json, ft_summary.md ("final" rows)
     "gdino":        dict(miou=0.556, std=None,  ms=58.2, params=207.0, seeds=1),
     "sam3":         dict(miou=0.633, std=None,  ms=75.7, params=840.5, seeds=1),
 }
 PERFECT_BOX = 0.790          # human box -> frozen mask decoder (01_grounding_head/results/sanity_gt_box_val.json)
 
-# Fig 3: decoder trained on different labels (02_detr_decoder/results/ft_summary.md: A_coco, A, A_big_single)
-LABELS = {"20K images, human labels": 0.335, "20K images, SAM 3 labels": 0.339, "118K images, SAM 3 labels": 0.403}
+# Fig 3: Large head trained on different labels (02_detr_decoder/results/ft_summary.md: A_coco, A, A_big_single)
+LABELS = {"20K images, human boxes": 0.335, "20K images, SAM 3 boxes": 0.339, "118K images, SAM 3 boxes": 0.403}
 
-# Fig 5a: mask mIoU when the frozen mask decoder gets each model's box, on positives it detects
-# (human / SAM 3 box: sanity_gt_box_val.json + ft_summary.md; adapter / decoder: "cond" mIoU)
-BOX_SOURCE = {"human box": 0.790, "SAM 3’s box": 0.708, "③ adapter’s box": 0.489, "② decoder’s box": 0.438}
+# Fig 5: mask mIoU when the frozen mask decoder gets each model's box, on positives it detects
+# (human / SAM 3 box: sanity_gt_box_val.json + ft_summary.md; adapter / Large head: "cond" mIoU)
+BOX_SOURCE = {"human box": 0.790, "SAM 3’s box": 0.708, "adapter’s box": 0.489, "Large head’s box": 0.438}
 
-# Fig 5b: does the decoder's gain come from size or from hi-res features? (20K images)
-HIRES = {"① tiny head\n0.5M": 0.251, "② decoder, no\nhi-res · 5.3M": 0.229, "② decoder\n5.3M": 0.339}
+# Fig 6: mask mIoU by object size (small = area under 32^2 px, the COCO definition).
+# ft_summary.md (e2e_small / e2e_medium+large), eval_adapter_main_val.json (by_size)
+BY_SIZE = {"SAM 3": (0.522, 0.690), "Feature adapter": (0.230, 0.524), "Large head": (0.233, 0.490)}
 
-# Fig 6: mask mIoU by object size (small < 32x32 px). ft_summary.md (e2e_small / e2e_medium+large),
-# eval_adapter_main_val.json (by_size)
-BY_SIZE = {"SAM 3": (0.522, 0.690), "③ adapter": (0.230, 0.524), "② decoder": (0.233, 0.490)}
+REPO_URL = "https://github.com/Peter-Dong1/TINYML_FINAL_PROJECT/tree/clean-final"   # for the QR code
 
 # =====================================================================================
-# STYLE: one color per model, used in every figure (and in the poster's Methods diagram)
+# STYLE: one color + one letter badge per model, the same in every figure, Fig. 1 and Table 1
+#   A = Small head (blue), B = Large head (orange), C = Feature adapter (green)
 # =====================================================================================
-BLUE, ORANGE, LIGHT_ORANGE, TEAL = "#257de0", "#f47230", "#f9b08a", "#00b894"
-GRAY, DARK, LIGHT_GRAY = "#a8a8a8", "#4a4a4a", "#c9c9c9"
-INK, INK2, INK3 = "#191919", "#555555", "#8a8a8a"
-GRID, AXIS = "#e6e6e6", "#bdbdbd"
+BLUE, ORANGE, LORANGE, GREEN = "#257DE0", "#F47230", "#F9B994", "#00B894"
+DARK, MID, LIGHT = "#4A4A4A", "#9E9E9E", "#BDBDBD"
+INK, MUTED = "#202124", "#5F6368"
+BADGE = {"A": BLUE, "B": ORANGE, "C": GREEN}
 
 plt.rcParams.update({
     "font.family": ["Arial", "Liberation Sans", "DejaVu Sans"], "font.size": 22,
-    "axes.edgecolor": AXIS, "axes.linewidth": 1.2, "axes.labelcolor": INK2, "axes.labelsize": 23,
-    "xtick.color": INK2, "ytick.color": INK2, "xtick.labelsize": 20, "ytick.labelsize": 20,
-    "xtick.major.size": 0, "ytick.major.size": 0, "xtick.major.pad": 8, "ytick.major.pad": 8,
-    "axes.spines.top": False, "axes.spines.right": False, "axes.axisbelow": True,
-    "savefig.dpi": 300, "legend.frameon": False,
+    "axes.edgecolor": "#9AA0A6", "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "text.color": INK, "savefig.dpi": 300,
 })
 
 
@@ -79,171 +81,204 @@ def pct(key):
 
 def save(fig, stem):
     OUT.mkdir(exist_ok=True)
-    fig.savefig(OUT / f"{stem}.png", facecolor="white")
-    fig.savefig(OUT / f"{stem}.pdf", facecolor="white")
+    for ext in ("png", "pdf"):
+        fig.savefig(OUT / f"{stem}.{ext}")
     plt.close(fig)
-    print("wrote", OUT.relative_to(REPO) / stem, "(.png, .pdf)")
+    print("wrote", (OUT / f"{stem}.png").relative_to(REPO))
 
 
-def bare(ax):
-    """Bar charts: values are printed on the bars, so drop the x axis."""
-    for s in ("left", "bottom"):
+def badge(ax, xy, letter, dx, dy, size=20, coords="data"):
+    """White letter on a rounded tag in the model's color, offset (dx, dy) points from xy."""
+    ax.annotate(letter, xy, xycoords=coords, xytext=(dx, dy), textcoords="offset points",
+                ha="center", va="center", fontsize=size, fontweight="bold", color="white",
+                bbox=dict(boxstyle="round,pad=0.28,rounding_size=0.35", fc=BADGE[letter], ec="none"),
+                annotation_clip=False)
+
+
+def label(ax, xy, text, dx, dy, size=22, weight="normal", color=INK, ha="left"):
+    ax.annotate(text, xy, xytext=(dx, dy), textcoords="offset points", ha=ha, va="center",
+                fontsize=size, fontweight=weight, color=color, annotation_clip=False)
+
+
+def hide(ax, *sides):
+    for s in sides:
         ax.spines[s].set_visible(False)
-    ax.set_xticks([])
-    ax.tick_params(axis="y", length=0)
-
-
-def hbars(ax, rows, colors, fmt, xmax, bold=()):
-    ys = list(range(len(rows)))[::-1]
-    for y, (name, v), c in zip(ys, rows.items(), colors):
-        ax.barh(y, v, height=0.6, color=c, zorder=3)
-        ax.text(v + xmax * 0.015, y, format(v, fmt), va="center", fontsize=22, color=INK,
-                fontweight="bold" if name in bold else "normal")
-    ax.set_yticks(ys)
-    ax.set_yticklabels(list(rows), fontsize=21, color=INK, linespacing=1.0)
-    ax.set_xlim(0, xmax)
-    bare(ax)
 
 
 # ------------------------------------------------------------------ Fig 2
-def fig2_accuracy_vs_speed(w=13.96, h=9.4):
-    """Scatter: mask mIoU vs. time per image; marker area = parameters."""
+def fig2_accuracy_vs_speed(w=13.96, h=9.0):
+    """Results, top. Subhead on the poster: 'Copying boxes is almost as good as copying features'."""
     N = NUMBERS
     fig, ax = plt.subplots(figsize=(w, h))
-    fig.subplots_adjust(left=0.10, right=0.975, top=0.97, bottom=0.12)
-    area_per_M = 5.0
-    ax.axvspan(0, 32, color="#f3f7fd", zorder=0, lw=0)
-    ax.text(1.2, 0.822, "our students (< 30 ms)", color=BLUE, fontsize=20, va="center", fontweight="bold")
-    ax.axhline(PERFECT_BOX, color=INK3, lw=1.6, ls=(0, (6, 4)), zorder=1)
-    ax.text(79, PERFECT_BOX - 0.018, f"upper bound: perfect box ({PERFECT_BOX:.2f})", ha="right", va="top",
-            color=INK2, fontsize=19)
-    ours = ["tiny_head", "decoder_118k", "adapter"]
-    ax.plot([N[k]["ms"] for k in ours], [N[k]["miou"] for k in ours], color=ORANGE, lw=2, alpha=0.45, zorder=2)
+    ax.add_patch(Rectangle((0, 0.2), 30, 0.65, color="#EEF3FB", zorder=0, lw=0))
+    ax.text(1.2, 0.825, "our students (< 30 ms)", color=BLUE, fontsize=21, fontweight="bold", va="center")
+    ax.axhline(PERFECT_BOX, ls=(0, (6, 4)), color=MID, lw=1.8, zorder=1)
+    ax.text(79, PERFECT_BOX - 0.015, f"upper bound: perfect box ({PERFECT_BOX:.2f})", ha="right", va="top",
+            fontsize=20, color=MUTED)
+    ax.grid(axis="y", color="#E8EAED", lw=1, zorder=0)
+    ax.set_axisbelow(True)
 
-    style = {  # key: color, filled
-        "tiny_head": (BLUE, True), "decoder_20k": (ORANGE, False), "decoder_118k": (ORANGE, True),
-        "adapter": (TEAL, True), "gdino": (GRAY, True), "sam3": (DARK, True)}
-    for k, (c, filled) in style.items():
-        d = N[k]
+    k = 1.9  # marker area (pt^2) per M params
+    style = {"small_head": (BLUE, True), "large_20k": (ORANGE, False), "large_118k": (ORANGE, True),
+             "adapter": (GREEN, True), "gdino": (MID, True), "sam3": (DARK, True)}
+    b20, b118, ad = N["large_20k"], N["large_118k"], N["adapter"]
+    ax.plot([b20["ms"]] * 2, [b20["miou"], b118["miou"]], color=ORANGE, lw=1.6, ls=(0, (3, 3)), zorder=2)
+    for key, (c, filled) in style.items():
+        d = N[key]
         if d["std"]:
-            ax.errorbar(d["ms"], d["miou"], yerr=d["std"], fmt="none", ecolor=INK2, elinewidth=2, capsize=6, zorder=3)
-        ax.scatter(d["ms"], d["miou"], s=area_per_M * d["params"], color=c if filled else "white",
-                   edgecolor="white" if filled else c, linewidth=2.5 if filled else 3, zorder=4)
+            ax.errorbar(d["ms"], d["miou"], yerr=d["std"], color=c, lw=2, capsize=4, zorder=3)
+        ax.scatter([d["ms"]], [d["miou"]], s=max(k * d["params"], 110), facecolor=c if filled else "white",
+                   edgecolor="white" if filled else c, linewidth=2.5 if filled else 3.5, zorder=4)
 
-    def lab(k, name):
-        return f"{name}  {N[k]['miou']:.3f} ({pct(k):.0f}%)"
-    small = dict(fontsize=21, color=INK, va="center")
-    d = N["decoder_118k"]
-    ax.annotate(lab("decoder_118k", "② Decoder, 118K"), (d["ms"], d["miou"]), xytext=(d["ms"] + 2.8, d["miou"] + 0.067),
-                fontsize=23, fontweight="bold", color=INK, va="center", arrowprops=dict(arrowstyle="-", color=INK3, lw=1.5))
-    ax.text(N["decoder_20k"]["ms"] + 2.3, N["decoder_20k"]["miou"], lab("decoder_20k", "② Decoder, 20K"), **small)
-    ax.text(N["tiny_head"]["ms"] + 2.9, N["tiny_head"]["miou"] - 0.006, lab("tiny_head", "① Tiny head"), **small)
-    ax.text(N["adapter"]["ms"], N["adapter"]["miou"] - 0.04, lab("adapter", "③ Feature adapter"), ha="center", **small)
-    ax.text(N["gdino"]["ms"], N["gdino"]["miou"] - 0.051,
-            f"G-DINO + EViT-SAM\n{N['gdino']['miou']:.3f} ({pct('gdino'):.0f}%)", ha="center", fontsize=20,
-            color=INK2, va="center")
-    ax.text(78.5, N["sam3"]["miou"] + 0.067, f"SAM 3 (teacher)\n{N['sam3']['miou']:.3f} (100%)", ha="right",
-            fontsize=20, color=INK2, va="center")
-    # "N x faster" arrow from G-DINO to the 118K decoder
-    sp = N["gdino"]["ms"] / N["decoder_118k"]["ms"]
-    ya = 0.585
-    ax.annotate("", xy=(d["ms"] + 2.8, ya), xytext=(N["gdino"]["ms"] - 3.2, ya),
-                arrowprops=dict(arrowstyle="-|>,head_width=0.35,head_length=0.7", color=INK2, lw=2))
-    ax.text((d["ms"] + N["gdino"]["ms"]) / 2, ya + 0.015, f"{sp:.0f}× faster", ha="center", va="bottom", fontsize=22,
-            color=INK2, fontweight="bold")
-    ax.plot([N["gdino"]["ms"]] * 2, [N["gdino"]["miou"] + 0.012, ya], color=INK3, lw=1.2)
-    ax.plot([d["ms"]] * 2, [d["miou"] + 0.012, ya], color=INK3, lw=1.2, ls=(0, (2, 3)))
+    # B (118K) vs C: what copying features buys
+    ax.annotate("", xy=(ad["ms"] - 1.0, ad["miou"]), xytext=(b118["ms"] + 1.2, b118["miou"] + 0.002),
+                arrowprops=dict(arrowstyle="-", color=GREEN, lw=1.6, ls=(0, (2, 2))))
+    gain, slower = ad["miou"] - b118["miou"], ad["ms"] / b118["ms"]
+    label(ax, ((b118["ms"] + ad["ms"]) / 2 + 1.9, 0.415), f"+{gain:.3f} for {slower:.1f}× the time", 0, -24,
+          size=19, color=MUTED, ha="center")
 
-    ax.set_xlim(0, 80)
-    ax.set_ylim(0.2, 0.85)
-    ax.set_yticks([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8])
-    ax.grid(axis="y", color=GRID, lw=1.2)
-    ax.set_xlabel("time per image, ms (one L40S)")
-    ax.set_ylabel("mask mIoU")
-    keys = [40, 200, 800]
-    handles = [plt.scatter([], [], s=area_per_M * v, color="#d9d9d9", edgecolor=INK3, lw=1.2) for v in keys]
-    leg = ax.legend(handles, [f"{v}M" for v in keys], title="marker area = params", loc="lower right", ncol=3,
-                    labelspacing=1.6, borderpad=1.0, handletextpad=1.2, columnspacing=1.8, fontsize=19,
-                    title_fontsize=19)
-    leg.get_title().set_color(INK2)
-    for t in leg.get_texts():
-        t.set_color(INK2)
+    s = N["small_head"]
+    badge(ax, (s["ms"], s["miou"]), "A", 26, 0)
+    label(ax, (s["ms"], s["miou"]), f"Small head  {s['miou']:.3f} ({pct('small_head'):.0f}%)", 44, 0)
+    badge(ax, (b20["ms"], b20["miou"]), "B", 24, 0)
+    label(ax, (b20["ms"], b20["miou"]), f"Large head, 20K  {b20['miou']:.3f} ({pct('large_20k'):.0f}%)", 42, 0)
+    badge(ax, (b118["ms"], b118["miou"]), "B", -12, 40)
+    label(ax, (b118["ms"], b118["miou"]), f"Large head, 118K  {b118['miou']:.3f} ({pct('large_118k'):.0f}%)",
+          6, 40, weight="bold")
+    badge(ax, (ad["ms"], ad["miou"]), "C", 30, -4)
+    label(ax, (ad["ms"], ad["miou"]), f"Feature adapter  {ad['miou']:.3f} ({pct('adapter'):.0f}%)", 48, -4)
+
+    sm, gd = N["sam3"], N["gdino"]
+    ax.annotate(f"SAM 3 (teacher)\n{sm['miou']:.3f} (100%)", (sm["ms"], sm["miou"]), xytext=(-34, 0),
+                textcoords="offset points", ha="right", va="center", fontsize=21)
+    ax.annotate(f"G-DINO + EViT-SAM\n{gd['miou']:.3f} ({pct('gdino'):.0f}%)", (gd["ms"], gd["miou"]),
+                xytext=(0, -26), textcoords="offset points", ha="center", va="top", fontsize=21)
+    # speedup arrow from G-DINO + EViT-SAM to the Large head (118K)
+    ax.annotate("", xy=(17.0, 0.474), xytext=(gd["ms"] - 5.7, gd["miou"]),
+                arrowprops=dict(arrowstyle="-|>,head_width=0.45,head_length=0.9", color=DARK, lw=2.2,
+                                shrinkA=0, shrinkB=0))
+    ax.text(34.5, 0.545, f"{gd['ms'] / b118['ms']:.0f}× faster, −{gd['miou'] - b118['miou']:.2f} mIoU",
+            ha="center", va="bottom", fontsize=22, fontweight="bold", color=DARK)
+
+    for x, p, t in [(43, 40, "40M"), (54, 200, "200M"), (68, 800, "800M")]:   # size legend
+        ax.scatter([x], [0.255], s=k * p, facecolor="#E8EAED", edgecolor=MID, lw=1.2, zorder=3)
+        ax.text(x + (1.6 if p < 100 else 2.6 if p < 500 else 4.2), 0.255, t, va="center", fontsize=19, color=MUTED)
+    ax.text(55.5, 0.31, "marker area = params", ha="center", fontsize=19, color=MUTED)
+
+    ax.set_xlim(0, 80); ax.set_ylim(0.2, 0.85)
+    ax.set_xlabel("time per image, ms (one L40S)", fontsize=22)
+    ax.set_ylabel("mask mIoU", fontsize=22)
+    ax.tick_params(labelsize=20)
+    hide(ax, "top", "right")
+    fig.tight_layout()
     save(fig, "fig2_accuracy_vs_speed")
 
 
 # ------------------------------------------------------------------ Fig 3
-def fig3_labels_and_data(w=13.96, h=4.9):
-    """Decoder accuracy by training labels: human vs SAM 3 labels, and 20K vs 118K images."""
+def fig3_labels_and_data(w=13.96, h=4.7):
+    """Results, middle. Subhead: "SAM 3's boxes are as good as human ones, so use more"."""
     fig, ax = plt.subplots(figsize=(w, h))
-    fig.subplots_adjust(left=0.37, right=0.99, top=0.97, bottom=0.04)
-    ys = list(range(len(LABELS)))[::-1]
-    vals = list(LABELS.values())
-    for y, (name, v), c in zip(ys, LABELS.items(), [LIGHT_GRAY, LIGHT_ORANGE, ORANGE]):
-        ax.barh(y, v, height=0.5, color=c, zorder=3)
-        ax.text(v + 0.006, y, f"{v:.3f}", va="center", fontsize=23, color=INK, fontweight="bold" if c == ORANGE else "normal")
-    ax.set_yticks(ys)
-    ax.set_yticklabels(list(LABELS), fontsize=23, color=INK)
-    ax.set_xlim(0, 0.73)
-    bare(ax)
-    ax.annotate("tie: SAM 3 labels are\nas good as human ones", xy=(max(vals[:2]) + 0.093, 1.5),
-                xytext=(max(vals[:2]) + 0.123, 1.5), fontsize=20, color=INK2, va="center",
-                arrowprops=dict(arrowstyle="-[,widthB=2.6,lengthB=0.4", color=INK3, lw=1.6))
-    ax.text(vals[2] + 0.085, 0.0, f"+{vals[2] - vals[1]:.3f} from 6× more\nSAM 3-labeled images", fontsize=20,
-            color=INK2, va="center")
+    (n0, v0), (n1, v1), (n2, v2) = LABELS.items()
+    for (name, v, c), y in zip([(n0, v0, LIGHT), (n1, v1, LORANGE), (n2, v2, ORANGE)], [2, 1, 0]):
+        ax.barh(y, v, height=0.56, color=c, zorder=2)
+        ax.text(v + 0.004, y, f"{v:.3f}", va="center", fontsize=22, fontweight="bold" if y == 0 else "normal")
+    ax.set_yticks([2, 1, 0], [n0, n1, n2], fontsize=22)
+    ax.tick_params(axis="y", length=0, colors=INK)
+    ax.set_xlim(0, 0.80); ax.set_xticks([])
+    hide(ax, "top", "right", "bottom")
+
+    def bracket(y0, y1, x, text):
+        ax.plot([x, x + 0.008, x + 0.008, x], [y0, y0, y1, y1], color=MUTED, lw=1.5, clip_on=False)
+        ax.text(x + 0.016, (y0 + y1) / 2, text, va="center", fontsize=19, color=MUTED)
+    bracket(2, 1, max(v0, v1) + 0.075, f"tie, within seed noise\n(±{NUMBERS['large_20k']['std']:.3f})")
+    bracket(1, 0, v2 + 0.077, f"+{v2 - v1:.3f} from 6× more images\n(and longer training)")
+    fig.tight_layout()
     save(fig, "fig3_labels_and_data")
 
 
-# ------------------------------------------------------------------ Fig 5a / 5b
-def fig5a_right_box_right_mask(w=6.83, h=5.3):
-    fig, ax = plt.subplots(figsize=(w, h))
-    fig.subplots_adjust(left=0.40, right=0.90, top=0.97, bottom=0.04)
-    hbars(ax, BOX_SOURCE, [GRAY, DARK, TEAL, ORANGE], ".2f", 0.95)
-    save(fig, "fig5a_right_box_right_mask")
+# ------------------------------------------------------------------ Fig 4 (crop of make_fig4_examples.py output)
+def fig4_grid(src="fig4_example_masks.png", dst="fig4_example_masks_grid.png", thr=235):
+    """Keep the photo grid and column headers; drop the row labels on the left and the footer lines.
+    Row labels, the legend line and the caption are editable text on the poster."""
+    p = OUT / src
+    if not p.exists():
+        print(f"skip Fig 4: {p.relative_to(REPO)} not found (run make_fig4_examples.py on a GPU first)")
+        return
+    im = Image.open(p).convert("RGB")
+    dark = np.asarray(im.convert("L")) < thr
+    cols = np.where(dark.mean(0) > 0.5)[0]       # photo columns
+    rows = np.where(dark.mean(1) > 0.5)[0]       # photo rows
+    x0 = max(cols[0] - int(0.004 * im.width), 0)
+    y1 = min(rows[-1] + int(0.006 * im.height), im.height)
+    im.crop((x0, 0, im.width, y1)).save(OUT / dst)
+    print("wrote", (OUT / dst).relative_to(REPO), "(photo rows at y =",
+          [int(r) for r in rows[np.r_[0, np.where(np.diff(rows) > 1)[0] + 1]]], "px)")
 
 
-def fig5b_resolution_not_params(w=6.83, h=5.3):
+# ------------------------------------------------------------------ Fig 5
+def fig5_right_box_right_mask(w=6.83, h=5.6):
+    """Discussion, 'Where is the gap?'. Scores only objects each model detects."""
     fig, ax = plt.subplots(figsize=(w, h))
-    fig.subplots_adjust(left=0.43, right=0.90, top=0.97, bottom=0.04)
-    hbars(ax, HIRES, [BLUE, LIGHT_GRAY, LIGHT_ORANGE], ".3f", 0.42)
-    ax.set_yticklabels(list(HIRES), fontsize=20, color=INK, linespacing=1.0)
-    save(fig, "fig5b_resolution_not_params")
+    colors = [LIGHT, DARK, GREEN, ORANGE]
+    letters = [None, None, "C", "B"]
+    for (name, v), c, L, y in zip(BOX_SOURCE.items(), colors, letters, [3, 2, 1, 0]):
+        ax.barh(y, v, height=0.62, color=c, zorder=2)
+        ax.text(v + 0.012, y, f"{v:.2f}", va="center", fontsize=21)
+        t = ax.annotate(name, (0, y), xytext=(-10, 0), textcoords="offset points", ha="right", va="center",
+                        fontsize=20, annotation_clip=False)
+        if L:
+            fig.canvas.draw()
+            badge(ax, (0, y), L, -10 - t.get_window_extent().width * 72 / fig.dpi - 18, 0, size=17)
+    ax.set_xticks([]); ax.set_yticks([]); ax.set_xlim(0, 0.95)
+    hide(ax, "top", "right", "bottom")
+    fig.subplots_adjust(left=0.47, right=0.97, top=0.97, bottom=0.03)
+    save(fig, "fig5_right_box_right_mask")
 
 
 # ------------------------------------------------------------------ Fig 6
-def fig6_small_objects(w=6.83, h=5.3):
+def fig6_small_objects(w=6.83, h=5.6):
+    """Discussion, 'By object size'."""
     fig, ax = plt.subplots(figsize=(w, h))
-    fig.subplots_adjust(left=0.05, right=0.98, top=0.84, bottom=0.12)
-    colors = [DARK, TEAL, ORANGE]
-    bw = 0.25
-    for k, ((name, vals), c) in enumerate(zip(BY_SIZE.items(), colors)):
-        for g, v in enumerate(vals):
-            x = g + (k - 1) * (bw + 0.03)
-            ax.bar(x, v, width=bw, color=c, zorder=3)
-            ax.text(x, v + 0.012, f"{v:.2f}", ha="center", fontsize=18, color=INK)
-    ax.set_xticks([0, 1])
-    ax.set_xticklabels(["small objects", "medium + large"], fontsize=21, color=INK)
-    ax.set_ylim(0, 0.78)
-    ax.set_yticks([])
-    ax.spines["left"].set_visible(False)
-    hs = [plt.Rectangle((0, 0), 1, 1, color=c) for c in colors]
-    fig.legend(hs, list(BY_SIZE), loc="upper center", ncol=3, fontsize=19, handlelength=1.0, columnspacing=1.0,
-               bbox_to_anchor=(0.5, 1.0))
+    series = [("SAM 3", DARK, None), ("Feature adapter", GREEN, "C"), ("Large head", ORANGE, "B")]
+    bw = 0.26
+    for i, (name, c, _) in enumerate(series):
+        for g, v in enumerate(BY_SIZE[name]):
+            x = g + (i - 1) * (bw + 0.02)
+            ax.bar(x, v, width=bw, color=c, zorder=2)
+            ax.text(x, v + 0.012, f"{v:.2f}", ha="center", va="bottom", fontsize=18)
+    ax.set_xticks([0, 1], ["small objects", "medium + large"], fontsize=20)
+    ax.tick_params(axis="x", length=0, colors=INK)
+    ax.set_yticks([]); ax.set_ylim(0, 0.86)
+    hide(ax, "top", "right", "left")
+    for (name, c, L), x in zip(series, [0.02, 0.29, 0.70]):     # legend row with badges
+        if L:
+            badge(ax, (x, 0.95), L, 9, 0, size=15, coords="axes fraction")
+        else:
+            ax.add_patch(Rectangle((x, 0.925), 0.04, 0.05, transform=ax.transAxes, color=c, clip_on=False))
+        ax.text(x + (0.052 if L else 0.06), 0.95, name, transform=ax.transAxes, va="center", fontsize=17)
+    fig.subplots_adjust(left=0.03, right=0.98, top=0.97, bottom=0.11)
     save(fig, "fig6_small_objects")
 
 
-# ------------------------------------------------------------------ Fig 4 (interim)
-def fig4_example_masks_interim():
-    """INTERIM: top row of the old head's qualitative figure. Replace with decoder vs SAM 3 masks."""
-    src = REPO / "experiments/01_grounding_head/figures/fig8_qualitative_success.png"
+# ------------------------------------------------------------------ QR code (bottom right of the poster)
+def qr_repo():
+    try:
+        import qrcode
+    except ImportError:
+        print("skip QR: pip install qrcode")
+        return
+    qr = qrcode.QRCode(border=1, box_size=20)
+    qr.add_data(REPO_URL)
+    qr.make(fit=True)
     OUT.mkdir(exist_ok=True)
-    Image.open(src).crop((40, 70, 1608, 520)).save(OUT / "fig4_example_masks_INTERIM.png")
-    print("wrote", (OUT / "fig4_example_masks_INTERIM.png").relative_to(REPO))
+    qr.make_image(fill_color="#202124", back_color="white").save(OUT / "qr_repo.png")
+    print("wrote", (OUT / "qr_repo.png").relative_to(REPO), "->", REPO_URL)
 
 
 if __name__ == "__main__":
     fig2_accuracy_vs_speed()
     fig3_labels_and_data()
-    fig4_example_masks_interim()
-    fig5a_right_box_right_mask()
-    fig5b_resolution_not_params()
+    fig4_grid()
+    fig5_right_box_right_mask()
     fig6_small_objects()
+    qr_repo()
