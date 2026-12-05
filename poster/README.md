@@ -1,16 +1,17 @@
 # Poster figures
 
-Everything needed to remake the charts on our 48" x 42" poster (draft v9).
+The final poster is **[`poster_final.pdf`](poster_final.pdf)** (48" x 42"). This folder has everything needed to remake its charts.
 
 ```
 poster/
   make_figures.py          makes every chart, the Fig. 4 crop and the QR code (no GPU needed)
   make_fig4_examples.py    renders the Fig. 4 photo grid from cached boxes (needs the GPU env)
   figures/                 output: PNG (300 dpi, what the poster uses) + PDF (vector)
-  poster_preview.jpg       low-res render of the current poster draft (v9)
+  poster_final.pdf         the final poster as presented
+  poster_preview.jpg       low-res render of the v9 draft
 ```
 
-The poster itself is a PowerPoint file (`TINYML_POSTER_draft_v9.pptx`). Ask Peter for it if you don't have it.
+The editable source is a PowerPoint file kept outside the repo (ask Peter); `poster_final.pdf` is its export.
 
 ## Remake the figures
 
@@ -80,3 +81,38 @@ Fig. 1 (the Methods diagram) and Table 1 are drawn directly in PowerPoint, so ed
 
 Cut in v9: the "resolution, not parameters" chart (old Fig. 5b). The one-line version is in the Fig. 1
 card for the Large head ("also reads higher-res encoder features").
+
+## Where every number on the poster comes from
+
+All paths are relative to the repo root. "e2e" = `positives.e2e_mIoU` in eval files (mask mIoU on the 793 val
+positives, 0 when missed). Every number below was checked against these files.
+
+| Poster number | Value | Source file | Field / row |
+|---|---|---|---|
+| A Small head mIoU, F1 | 0.251 ± .006, 0.68 | `experiments/01_grounding_head/results/seed_summary.json` | `sam3` (3 seeds) |
+| A latency, params | 9.1 ms, 35.3M | `experiments/02_detr_decoder/results/benchmark_ft_cuda_l40s.json` | `old_head_same_process` |
+| B Large head 20K mIoU, F1 | 0.339 ± .005, 0.70 | `experiments/02_detr_decoder/results/ft_summary.md` | `ft:A mean±std (3 seeds)` |
+| B Large head 118K mIoU, F1 | 0.403, 0.73 | same | `ft:A_big_single` (1 seed) |
+| B latency, params | 11.7 ms, 40.1M | `experiments/02_detr_decoder/results/benchmark_ft_cuda_l40s.json` | `ft_decoder` |
+| C Feature adapter mIoU, F1 | 0.425, 0.74 | `experiments/03_sam3_adapter/results/eval_adapter_main_val.json` | `positives.e2e_mIoU`, `presence.f1` |
+| C latency (bf16 / fp32), params | 28.0 / 48.3 ms, 69.9M | `experiments/03_sam3_adapter/results/benchmark_adapter_cuda_l40s.json` | also in `03_sam3_adapter/README.md` §4.4 |
+| C: SAM 3 head share of latency | 17 of 28 ms | same | bf16 SAM 3 head 17.24 ms |
+| G-DINO + EViT-SAM mIoU, F1 | 0.556, 0.78 | `experiments/01_grounding_head/results/eval_teacher_groundingdino_val.json` | |
+| SAM 3 + EViT-SAM mIoU, F1 | 0.633, 0.87 | `experiments/01_grounding_head/results/eval_teacher_sam3_val.json` | |
+| G-DINO / SAM 3 latency, params | 58.2 / 75.7 ms, 207M / 841M | `experiments/01_grounding_head/results/benchmark_cuda.json` | |
+| Ground-truth box (oracle) | 0.790 | `experiments/01_grounding_head/results/sanity_gt_box_val.json` | `mIoU` |
+| Fig. 3: human vs SAM 3 boxes, 20K | 0.335 vs 0.339 | `experiments/02_detr_decoder/results/ft_summary.md` | `ft:A_coco` vs `ft:A` 3-seed mean |
+| Fig. 5: mask mIoU from each box | 0.79 / 0.71 / 0.49 / 0.44 | `ft_summary.md` (`gt_box_seg_mIoU`, `sam3_box_seg_mIoU`, `ft:A_big_single` cond), `eval_adapter_main_val.json` (`cond_mIoU`) | |
+| Fig. 6: small / medium+large | SAM 3 0.52 / 0.69, C 0.23 / 0.52, B 0.23 / 0.49 | `eval_teacher_sam3_val.json`, `eval_adapter_main_val.json` (`by_size`), `ft_summary.md` (`ft:A_big_single`) | |
+| Fig. 4 examples | per-image IoU | `poster/make_fig4_examples.py` on `outputs/eval/ft_A_big_single_val_per_pair.jsonl` (gitignored, written by `experiments/02_detr_decoder/scripts/evaluate_ft.py`) | |
+| EfficientViT-SAM alone; "+ms" column | 8.6 ms | **not in a committed file** | see note below |
+
+Derived numbers (64%, 6.5×, 2.4×, +0.064, +0.022, 5× / −0.15, 45% / 71%) are ratios or differences of the
+rows above.
+
+The 8.6 ms box-prompted EfficientViT-SAM latency (and the "+ms" column derived from it) has no committed
+measurement. The closest committed number is the Large head's latency breakdown (encoder 6.02 ms + prompt
+encoder and mask decoder 1.95 ms) in `benchmark_ft_cuda_l40s.json`.
+
+Fonts: the committed PNGs were rendered with Arial. On a machine without Arial or Liberation Sans,
+`make_figures.py` falls back to DejaVu Sans, so regenerated PNGs differ in pixels but not in content.

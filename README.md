@@ -87,7 +87,7 @@ experiments/
   02_detr_decoder/         approach 2 ("run A"): seeds, ablations, 118K-image scale-up
   03_sam3_adapter/         approach 3: feature-level distillation into SAM 3's detector head
   archive/                 dropped experiments, kept for the negative results (see archive/README.md)
-poster/                    poster figures: make_figures.py (all chart numbers in one place) + figures/, see poster/README.md
+poster/                    final poster (poster_final.pdf), its figures and scripts; poster/README.md maps every poster number to its result file
 docs/                      REPORT.md (status report), JOB_LOG.md (every SLURM job), environment.md
 envs/                      conda environment for MIT Engaging
 slurm/common.sh            sourced by every sbatch file
