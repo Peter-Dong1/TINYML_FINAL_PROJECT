@@ -1,9 +1,60 @@
 # Distilling SAM 3's text prompting into EfficientViT-SAM
 
-TinyML 6.5940 final project. SAM 3 segments any object you name, but it has ~841M parameters and takes
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Peter-Dong1/TINYML_FINAL_PROJECT/blob/main/reproduce.ipynb)
+
+MIT 6.5940 (TinyML) final project, Fall 2026. Peter Dong, Priyanka Karunakaran, Zaee Shah.
+
+SAM 3 segments any object you name, but it has ~841M parameters and takes
 76 ms per image on an L40S. EfficientViT-SAM L0 has 35M parameters but takes only clicks or boxes.
 We distill SAM 3's language grounding into EfficientViT-SAM at three depths and measure how much of
 its accuracy survives at each cost. EfficientViT-SAM's encoder and mask decoder stay frozen throughout.
+
+## Quickstart: reproduce the results
+
+**One click:** open [`reproduce.ipynb`](reproduce.ipynb) in Colab with the badge above, pick a T4 GPU and choose *Run all*
+(~40 min, free tier). **No GitHub or Hugging Face token is needed.** SAM 3's weights are gated, so we committed its
+predicted boxes in `data/teacher_boxes/` and nothing in the quickstart runs SAM 3.
+
+The notebook:
+1. installs everything and downloads COCO;
+2. reruns the baselines;
+3. trains our grounding head on SAM 3 boxes;
+4. evaluates it on COCO val2017, runs a demo and times it on your GPU;
+5. rebuilds every table and figure and prints reported vs reproduced numbers.
+
+**From a terminal** (Linux, CUDA GPU, Python ≥ 3.10, ~2 GB disk):
+
+```bash
+git clone https://github.com/Peter-Dong1/TINYML_FINAL_PROJECT.git && cd TINYML_FINAL_PROJECT
+bash reproduce.sh                 # all stages; same steps as the notebook
+bash reproduce.sh figures         # CPU only, ~1 min: every table and figure from the committed results/
+```
+
+`reproduce.sh` runs in stages (`setup data snapshot baselines train demo bench figures compare`), and you can run any subset,
+e.g. `bash reproduce.sh baselines compare`. `HUMAN=1` also trains the human-label head, and `SEED=1` changes the seed. See the
+top of the script for the rest. The last stage prints a table like this one:
+
+```
+metric (COCO val2017, 5 classes)                     reported      reproduced
+Upper bound: human box -> EViT-SAM L0, mIoU          0.7905        ...   ✓
+Grounding DINO -> EViT-SAM L0, e2e mIoU              0.5560        ...   ✓
+SAM 3 box -> EViT-SAM L0, e2e mIoU                   0.6334        ...   ✓
+Ours (SAM 3 boxes), e2e mIoU                         0.2514 ± 0.006 ...  ~   (within seed spread)
+```
+
+| What | How | Needs |
+|---|---|---|
+| Tables and figures from committed results | `bash reproduce.sh figures` | CPU, 1 min |
+| Approach 1 + all baselines, retrained and re-evaluated | `reproduce.ipynb` or `bash reproduce.sh` | 1 GPU (T4 is fine), ~40 min |
+| Approaches 2 and 3, every seed and ablation | SLURM scripts, see [Full reproduction](#full-reproduction-on-a-slurm-cluster) | L40S, hours; SAM 3 access for approach 3 |
+
+**Try the trained head on your own photo** (after `bash reproduce.sh` or the notebook; CPU is fine). Only the five
+trained categories work:
+
+```bash
+python experiments/01_grounding_head/scripts/demo.py --run repro_sam3 --image my_kitchen.jpg --categories cup bottle spoon
+# -> outputs/demo/repro_sam3_my_kitchen.png
+```
 
 ## Results
 
@@ -26,6 +77,9 @@ No human labels are needed: SAM 3 pseudo-labels train the students as well as hu
 ## Layout
 
 ```
+reproduce.ipynb            one-click Colab reproduction (wraps reproduce.sh)
+reproduce.sh               push-the-button script: setup, data, baselines, train, demo, benchmark, figures, compare
+scripts/compare_results.py reported vs reproduced numbers
 src/tgsam/                 shared library: data, frozen EfficientViT-SAM, heads, decoder, adapter, paths
 experiments/
   00_data/                 pairs, images, CLIP text embeddings; SAM 3 labels for 117,987 COCO images + quality vs COCO
@@ -44,9 +98,10 @@ Each experiment folder has `scripts/`, `slurm/`, `results/` (committed JSON) and
 with its design, results and job IDs. Scripts write to their own folder's `results/` and `figures/`.
 Checkpoints and logs go to the gitignored `outputs/` and `logs/` at the repo root.
 
-## Running
+## Full reproduction on a SLURM cluster
 
-Everything runs from the repo root on MIT Engaging (L40S, `mit_normal_gpu`):
+We ran the full results on MIT Engaging (L40S, `mit_normal_gpu`), from the repo root. On another cluster,
+change the `#SBATCH -p` / `-G` lines and the `module load` in `slurm/common.sh`:
 
 ```bash
 bash envs/setup_engaging_env.sh                                  # once: conda env `tgsam`
@@ -65,7 +120,15 @@ Branch `clean-final` merges `final`, `finetune`, `sam3-adapter` and `label-more`
 docs moved into the experiment folders (`FINDINGS.md`, `FINETUNE.md` → `02_detr_decoder/README.md`,
 `ADAPTER.md` → `03_sam3_adapter/README.md`, `LABEL_QUALITY.md` → `00_data/README.md`).
 Not merged:
-- `main`: Priyanka's mask-loss heads.
+- `mask-loss` (the old `main`, renamed when this branch became `main`): Priyanka's mask-loss heads.
 - `zaee-seeds`: Zaee's multi-seed and bootstrap tooling.
 
 Both are described in `docs/REPORT.md`.
+
+## License and acknowledgements
+
+Our code is released under the MIT License (see `LICENSE`). It builds on:
+- [EfficientViT-SAM](https://github.com/mit-han-lab/efficientvit) (Apache-2.0), cloned into `third_party/` at a pinned commit;
+- [SAM 3](https://github.com/facebookresearch/sam3) (SAM License; weights gated on Hugging Face), used only as a teacher, with its predictions committed in `data/teacher_boxes/`;
+- [Grounding DINO](https://huggingface.co/IDEA-Research/grounding-dino-tiny) (Apache-2.0) as a baseline;
+- [COCO 2017](https://cocodataset.org) annotations (CC BY 4.0). Images are downloaded from the COCO servers, not redistributed.

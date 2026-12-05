@@ -175,9 +175,9 @@ max dev F1.
 
 ### SAM 3 (Colab notebook; historical)
 
-The canonical SAM 3 numbers come from `experiments/01_grounding_head/slurm/final.sbatch` on Engaging (see top). The Colab path below still works but its outputs are superseded.
+The canonical SAM 3 numbers come from `experiments/01_grounding_head/slurm/final.sbatch` on Engaging (see top). To rerun this experiment without SAM 3 access, use [`reproduce.ipynb`](../../reproduce.ipynb) at the repo root, which trains on the committed SAM 3 boxes.
 
-Run [`experiments/01_grounding_head/notebooks/colab_sam3.ipynb`](experiments/01_grounding_head/notebooks/colab_sam3.ipynb) on a Colab GPU (A100/L4 recommended; T4 works). It:
+The notebook below is archived. It still calls the old `scripts/` paths, so it no longer runs as is. [`experiments/archive/colab_notebooks/colab_sam3.ipynb`](../archive/colab_notebooks/colab_sam3.ipynb) did the following on a Colab GPU:
 - caches SAM 3 boxes for dev, val and train;
 - picks SAM 3's threshold on dev and scores the SAM 3 baselines;
 - trains the SAM 3-supervised head and the matched human head, and evaluates both;
