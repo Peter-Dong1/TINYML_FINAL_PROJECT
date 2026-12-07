@@ -78,9 +78,12 @@ def default_checkpoints(extra_roots=()):
         "head": [r / "outputs/runs/sam3/head.pt" for r in roots]
         + [r / "outputs/runs/sam3_s0/head.pt" for r in roots]
         + [home / "TINYML_FINAL_PROJECT_final/outputs/runs/sam3/head.pt"],
-        "decoder": [r / "outputs/runs_ft/A_big_single/best.pt" for r in roots]
+        # weights/: the released files on branch model-weights (same checkpoints, renamed)
+        "decoder": [r / "weights/large_head_B.pt" for r in roots]
+        + [r / "outputs/runs_ft/A_big_single/best.pt" for r in roots]
         + [home / "TINYML_FINAL_PROJECT_finetune/outputs/runs_ft/A_big_single/best.pt"],
-        "adapter": [r / "outputs/runs_adapter/main/last.pt" for r in roots]
+        "adapter": [r / "weights/feature_adapter_C.pt" for r in roots]
+        + [r / "outputs/runs_adapter/main/last.pt" for r in roots]
         + [home / "TINYML_FINAL_PROJECT_adapter/outputs/runs_adapter/main/last.pt"],
     }
 
