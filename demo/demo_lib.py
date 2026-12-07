@@ -335,3 +335,135 @@ def draw(ax, img, r: Result, color, title, gt_box=None):
 def save_json(obj, path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(obj, indent=2))
+
+
+# ----------------------------------------------------------------------------- the race (video)
+
+THUMB_W, THUMB_H = 640, 480
+
+
+def thumbnail(img: np.ndarray, r: Result, color: str) -> np.ndarray:
+    """Photo with the system's mask and box burnt in, letterboxed to THUMB_W x THUMB_H (uint8 RGB)."""
+    from PIL import Image as PILImage, ImageDraw
+    rgb = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
+    out = img.astype(np.float32).copy()
+    if r.present and r.mask is not None:
+        out[r.mask] = 0.45 * out[r.mask] + 0.55 * rgb
+    pil = PILImage.fromarray(out.clip(0, 255).astype(np.uint8))
+    H, W = img.shape[:2]
+    s = min(THUMB_W / W, THUMB_H / H)
+    pil = pil.resize((max(1, round(W * s)), max(1, round(H * s))))
+    if r.box is not None:
+        b = [v * s for v in r.box]
+        ImageDraw.Draw(pil).rectangle(b, outline=tuple(int(v) for v in rgb) if r.present else (190, 190, 190),
+                                      width=5 if r.present else 2)
+    canvas = PILImage.new("RGB", (THUMB_W, THUMB_H), (24, 24, 24))
+    canvas.paste(pil, ((THUMB_W - pil.width) // 2, (THUMB_H - pil.height) // 2))
+    return np.asarray(canvas)
+
+
+def race(systems, keys, queries, warmup=5):
+    """Run each system over all queries back to back (never two at once, so neither slows the other),
+    recording the wall-clock time at which each photo's mask was ready. Thumbnails are drawn after the
+    clock stops. Returns {key: {"done_s": [cumulative s], "thumbs": [...], "found": [...]}}."""
+    out = {}
+    for k in keys:
+        s = systems[k]
+        for img, pil, c in queries[:warmup]:
+            s(img, pil, c)
+        results, done = [], []
+        sync()
+        t0 = time.perf_counter()
+        for img, pil, c in queries:
+            results.append(s(img, pil, c))
+            sync()
+            done.append(time.perf_counter() - t0)
+        out[k] = {"done_s": done, "found": [r.present for r in results],
+                  "thumbs": [thumbnail(q[0], r, s.color) for q, r in zip(queries, results)]}
+        print(f"{s.label.strip():28s} {len(queries)} photos in {done[-1]:.2f} s "
+              f"({1e3 * done[-1] / len(queries):.1f} ms per photo)")
+    return out
+
+
+def _ffmpeg():
+    import shutil
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return shutil.which("ffmpeg")
+
+
+def render_race(res, systems, keys, path, video_seconds=30.0, fps=30, hold_s=3.0, title=None):
+    """Side-by-side race video. Playback is slowed so the slower system takes ~video_seconds; the clocks
+    and per-photo times on screen are the real measured ones. Writes .mp4 (ffmpeg) or else .gif."""
+    import matplotlib
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FFMpegWriter, FuncAnimation, PillowWriter
+    from matplotlib.patches import Rectangle
+
+    n = len(res[keys[0]]["done_s"])
+    total = {k: res[k]["done_s"][-1] for k in keys}
+    slow_k, fast_k = sorted(keys, key=lambda k: -total[k])
+    slowdown = video_seconds / total[slow_k]          # video seconds per real second
+    n_frames = int(np.ceil((total[slow_k] * slowdown + hold_s) * fps))
+    speed_txt = f"{1 / slowdown:.2g}x speed" if slowdown > 1.05 else "real time"
+
+    fig = plt.figure(figsize=(14, 7.6), facecolor="white")
+    fig.suptitle(title or f"Segment {n} photos, one at a time, same GPU  ·  playback at {speed_txt}, clocks show real time",
+                 fontsize=15, y=0.975)
+    blank = np.full((THUMB_H, THUMB_W, 3), 24, np.uint8)
+    panels = {}
+    for j, k in enumerate(keys):
+        x = 0.03 + j * 0.49
+        ax = fig.add_axes([x, 0.24, 0.45, 0.62])
+        ax.set_axis_off()
+        im = ax.imshow(blank)
+        ax.set_title(systems[k].label.strip(), fontsize=18, fontweight="bold", color=systems[k].color, pad=10)
+        bar_ax = fig.add_axes([x, 0.16, 0.45, 0.04])
+        bar_ax.set_xlim(0, 1); bar_ax.set_ylim(0, 1); bar_ax.set_axis_off()
+        bar_ax.add_patch(Rectangle((0, 0), 1, 1, color="#e6e6e6"))
+        bar = Rectangle((0, 0), 0, 1, color=systems[k].color)
+        bar_ax.add_patch(bar)
+        count = fig.text(x, 0.105, "", fontsize=15, ha="left", va="center")
+        clock = fig.text(x + 0.45, 0.105, "", fontsize=15, ha="right", va="center", family="monospace")
+        done_txt = fig.text(x + 0.225, 0.04, "", fontsize=19, ha="center", va="center", fontweight="bold",
+                            color=systems[k].color)
+        panels[k] = (im, bar, count, clock, done_txt)
+    verdict = fig.text(0.5, 0.55, "", fontsize=30, ha="center", va="center", fontweight="bold",
+                       bbox=dict(boxstyle="round,pad=0.5", fc="white", ec="#333333", lw=2), visible=False)
+
+    def frame(f):
+        real = f / fps / slowdown
+        for k in keys:
+            im, bar, count, clock, done_txt = panels[k]
+            d = res[k]["done_s"]
+            i = int(np.searchsorted(d, real, side="right"))   # photos finished by now
+            if i:
+                im.set_data(res[k]["thumbs"][i - 1])
+            bar.set_width(i / n)
+            count.set_text(f"{i} / {n} photos")
+            clock.set_text(f"{min(real, total[k]):6.2f} s")
+            if i == n:
+                done_txt.set_text(f"done in {total[k]:.2f} s  ({1e3 * total[k] / n:.0f} ms per photo)")
+        if real >= total[slow_k]:
+            verdict.set_text(f"{total[slow_k] / total[fast_k]:.1f}x faster")
+            verdict.set_color(systems[fast_k].color)
+            verdict.set_visible(True)
+        return []
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    anim = FuncAnimation(fig, frame, frames=n_frames, blit=False)
+    ff = _ffmpeg()
+    if ff:
+        matplotlib.rcParams["animation.ffmpeg_path"] = ff
+        path = path.with_suffix(".mp4")
+        anim.save(path, writer=FFMpegWriter(fps=fps, bitrate=4000, extra_args=["-pix_fmt", "yuv420p"]), dpi=100)
+    else:
+        print("no ffmpeg (pip install imageio-ffmpeg for .mp4); writing a GIF instead")
+        path = path.with_suffix(".gif")
+        anim.save(path, writer=PillowWriter(fps=15), dpi=70)
+    plt.close(fig)
+    print(f"wrote {path}  ({n_frames / fps:.0f} s video, playback slowed {slowdown:.1f}x)")
+    return path
