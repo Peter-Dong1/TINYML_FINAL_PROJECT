@@ -56,6 +56,16 @@ python experiments/01_grounding_head/scripts/demo.py --run repro_sam3 --image my
 # -> outputs/demo/repro_sam3_my_kitchen.png
 ```
 
+## Demo: SAM 3 vs our model
+
+SAM 3 and our Large head (B) segment the same 100 COCO val photos, one at a time, on one L40S. SAM 3 took
+**7.84 s** (78 ms per photo) and ours took **1.34 s** (13 ms per photo), so ours is **5.9x faster**.
+The video replays both runs side by side: [`demo/race_sam3_vs_decoder.mp4`](demo/race_sam3_vs_decoder.mp4).
+
+To make it yourself, or to compare any two systems (SAM 3, Grounding DINO, heads A/B/C), run
+[`demo/live_demo.ipynb`](demo/live_demo.ipynb) on a GPU. Setup and step-by-step instructions for MIT Engaging
+are in [`demo/README.md`](demo/README.md).
+
 ## Results
 
 Val set: COCO val2017, 5 categories (cup, bottle, bowl, fork, spoon), 793 positive and 793 negative
