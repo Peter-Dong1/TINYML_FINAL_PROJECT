@@ -1,5 +1,5 @@
-"""Live demo helpers: load the five text-prompted segmentation systems, run them on one (image, category),
-draw what each one finds and time it. Used by demo/live_demo.ipynb.
+"""Demo helpers for demo/live_demo.ipynb: load any of the five text-prompted segmentation systems, run
+them on (image, category), race two of them over the same photos and render the race as a video.
 
 Every system answers the same question, "where is the <category> in this photo?", and returns
 a box, a presence score and a mask:
@@ -18,7 +18,6 @@ and the per-system `tf32` flag); timing is one query = image -> mask, batch 1, C
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import sys
 import time
@@ -47,15 +46,6 @@ THRESHOLDS = {
     "gdino": 0.33,   # dev-chosen, experiments/01_grounding_head/results/teacher_groundingdino_dev.json
     "adapter": 0.12,  # label-free (SAM 3 dev F1), experiments/03_sam3_adapter/results/eval_adapter_main_val.json
     # A and B: read from their checkpoints ("presence_threshold")
-}
-
-# Reported numbers (COCO val2017, 5 categories, one L40S), shown next to the live timings.
-REPORTED = {
-    "sam3":    {"miou": 0.633, "ms": 75.7, "params_m": 841},
-    "gdino":   {"miou": 0.556, "ms": 58.2, "params_m": 207},
-    "head":    {"miou": 0.251, "ms": 9.1, "params_m": 35.3},
-    "decoder": {"miou": 0.403, "ms": 11.7, "params_m": 40.1},
-    "adapter": {"miou": 0.425, "ms": 28.0, "params_m": 69.9},
 }
 
 # Display order, labels and colours (A/B/C colours match the poster).
@@ -293,24 +283,6 @@ def warm_up(systems, img, pil, category, n=3):
             s(img, pil, category)
 
 
-def benchmark(systems, queries, warmup=5):
-    """queries: list of (img_np, img_pil, category). Returns {key: [ms per query]} (encoder included)."""
-    out = {}
-    for k, s in systems.items():
-        for img, pil, c in queries[:warmup]:
-            s(img, pil, c)
-        out[k] = [run_timed(s, img, pil, c)[1] for img, pil, c in queries]
-    return out
-
-
-def iou_vs_human(r: Result, gt):
-    """Mask IoU vs the human mask; 0 when the system says 'not present' (the e2e metric)."""
-    from tgsam.data import mask_iou
-    if gt is None:
-        return None
-    return mask_iou(r.mask, gt) if (r.present and r.mask is not None) else 0.0
-
-
 def draw(ax, img, r: Result, color, title, gt_box=None):
     from matplotlib.patches import Rectangle
     ax.imshow(img)
@@ -330,11 +302,6 @@ def draw(ax, img, r: Result, color, title, gt_box=None):
     ax.set_xticks([]); ax.set_yticks([])
     for s in ax.spines.values():
         s.set_visible(False)
-
-
-def save_json(obj, path):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps(obj, indent=2))
 
 
 # ----------------------------------------------------------------------------- the race (video)

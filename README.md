@@ -79,6 +79,7 @@ No human labels are needed: SAM 3 pseudo-labels train the students as well as hu
 ```
 reproduce.ipynb            one-click Colab reproduction (wraps reproduce.sh)
 reproduce.sh               push-the-button script: setup, data, baselines, train, demo, benchmark, figures, compare
+demo/                      presentation demo: SAM 3 vs our model side by side, race video of 100 photos (see demo/README.md)
 scripts/compare_results.py reported vs reproduced numbers
 src/tgsam/                 shared library: data, frozen EfficientViT-SAM, heads, decoder, adapter, paths
 experiments/
