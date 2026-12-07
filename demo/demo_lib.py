@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import sys
 import time
 import traceback
@@ -26,6 +27,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Jupyter kernels may not source ~/.bashrc: use the same HF cache as slurm/common.sh (SAM 3 + Grounding DINO
+# weights and the HF token are there) and stay offline so a missing file fails fast instead of downloading.
+_hf = Path.home() / "orcd/pool/hf_cache"
+if "HF_HOME" not in os.environ and _hf.exists():
+    os.environ["HF_HOME"] = str(_hf)
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 for p in (ROOT / "src", ROOT / "experiments/01_grounding_head/scripts"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
