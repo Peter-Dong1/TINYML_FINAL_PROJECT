@@ -58,9 +58,13 @@ python experiments/01_grounding_head/scripts/demo.py --run repro_sam3 --image my
 
 ## Demo: SAM 3 vs our model
 
-SAM 3 and our Large head (B) segment the same 100 COCO val photos, one at a time, on one L40S. SAM 3 took
-**7.84 s** (78 ms per photo) and ours took **1.34 s** (13 ms per photo), so ours is **5.9x faster**.
-The video replays both runs side by side: [`demo/race_sam3_vs_decoder.mp4`](demo/race_sam3_vs_decoder.mp4).
+![SAM 3 vs our Large head (B), segmenting 50 COCO val photos side by side](demo/race_sam3_vs_decoder_50.gif)
+
+SAM 3 and our Large head (B) segment the same 50 COCO val photos, one at a time, on one L40S. SAM 3 took
+**3.83 s** (77 ms per photo) and ours took **0.59 s** (12 ms per photo), so ours is **6.5x faster**.
+Full-quality video: [`demo/race_sam3_vs_decoder_50.mp4`](demo/race_sam3_vs_decoder_50.mp4).
+A longer 100-photo run is in [`demo/race_sam3_vs_decoder.mp4`](demo/race_sam3_vs_decoder.mp4)
+(7.84 s vs 1.34 s, 5.9x faster).
 
 To make it yourself, or to compare any two systems (SAM 3, Grounding DINO, heads A/B/C), run
 [`demo/live_demo.ipynb`](demo/live_demo.ipynb) on a GPU. Setup and step-by-step instructions for MIT Engaging
@@ -89,7 +93,7 @@ No human labels are needed: SAM 3 pseudo-labels train the students as well as hu
 ```
 reproduce.ipynb            one-click Colab reproduction (wraps reproduce.sh)
 reproduce.sh               push-the-button script: setup, data, baselines, train, demo, benchmark, figures, compare
-demo/                      presentation demo: SAM 3 vs our model side by side, race video of 100 photos (see demo/README.md)
+demo/                      presentation demo: SAM 3 vs our model side by side, race videos of 50 and 100 photos (see demo/README.md)
 scripts/compare_results.py reported vs reproduced numbers
 src/tgsam/                 shared library: data, frozen EfficientViT-SAM, heads, decoder, adapter, paths
 experiments/

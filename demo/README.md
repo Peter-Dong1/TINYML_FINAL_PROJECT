@@ -10,6 +10,8 @@ COMPARE = ["sam3", "decoder"]     # any two of: sam3, gdino, head, decoder, adap
 **Result:** [`race_sam3_vs_decoder.mp4`](race_sam3_vs_decoder.mp4) (L40S, 100 COCO val photos). SAM 3 took
 7.84 s (78 ms per photo) and the Large head 1.34 s (13 ms per photo), so ours is **5.9x faster**. The video plays at
 0.26x speed; its clocks show real time.
+A shorter 50-photo run is in [`race_sam3_vs_decoder_50.mp4`](race_sam3_vs_decoder_50.mp4): SAM 3 took 3.83 s
+(77 ms per photo) and the Large head 0.59 s (12 ms per photo), so ours is **6.5x faster**.
 
 | key | system | weights |
 |---|---|---|
