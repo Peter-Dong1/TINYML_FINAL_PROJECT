@@ -56,6 +56,15 @@ python experiments/01_grounding_head/scripts/demo.py --run repro_sam3 --image my
 # -> outputs/demo/repro_sam3_my_kitchen.png
 ```
 
+## Demo: SAM 3 vs our model
+
+![SAM 3 vs our Large head (B), segmenting 50 COCO val photos side by side](demo/race_sam3_vs_decoder_50.gif)
+
+SAM 3 and our Large head (B) segment the same 50 COCO val photos, one at a time, on one L40S. SAM 3 took
+**3.83 s** (77 ms per photo) and ours took **0.59 s** (12 ms per photo), so ours is **6.5x faster**.
+The video plays at 0.51x speed; its clocks show real time.
+Full-quality video: [`demo/race_sam3_vs_decoder_50.mp4`](demo/race_sam3_vs_decoder_50.mp4).
+
 ## Results
 
 Val set: COCO val2017, 5 categories (cup, bottle, bowl, fork, spoon), 793 positive and 793 negative
@@ -79,6 +88,7 @@ No human labels are needed: SAM 3 pseudo-labels train the students as well as hu
 ```
 reproduce.ipynb            one-click Colab reproduction (wraps reproduce.sh)
 reproduce.sh               push-the-button script: setup, data, baselines, train, demo, benchmark, figures, compare
+demo/                      demo video: SAM 3 vs our Large head (B) on 50 photos, MP4 + GIF preview
 scripts/compare_results.py reported vs reproduced numbers
 src/tgsam/                 shared library: data, frozen EfficientViT-SAM, heads, decoder, adapter, paths
 experiments/
